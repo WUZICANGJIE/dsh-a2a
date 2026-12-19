@@ -1,0 +1,305 @@
+name: publish
+
+# Publish path: stable version tags only. workflow_dispatch is a manual
+# validation path on main and never publishes.
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: >-
+      github.repository == 'WUZICANGJIE/dsh-a2a' &&
+      !github.event.deleted &&
+      (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out event commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Test
+        run: npm test
+
+      - name: Test pack gate and compare dry-run with real tarball
+        run: npm run check:release
+
+  verify:
+    # A fresh runner and event checkout keep all test-generated files out.
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+      size: ${{ steps.digest.outputs.size }}
+      tarball_name: ${{ steps.digest.outputs.tarball_name }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Validate tag context
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Tag must be a stable vX.Y.Z tag: $TAG" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" != "refs/tags/$TAG" ]]; then
+            echo "::error::Unexpected ref for tag $TAG" >&2
+            exit 1
+          fi
+          COMMIT=$(git rev-parse "refs/tags/${TAG}^{commit}")
+          if [[ "$(git rev-parse HEAD)" != "$COMMIT" ]]; then
+            echo "::error::Checkout does not match the commit for tag $TAG" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
+            echo "::error::Commit for tag $TAG is not reachable from origin/main" >&2
+            exit 1
+          fi
+
+      - name: Pack tarball
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/pack"
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pack"
+          mapfile -t TARBALLS < <(find "$RUNNER_TEMP/pack" -maxdepth 1 -type f -name '*.tgz' -print)
+          if [ "${#TARBALLS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one tarball, found ${#TARBALLS[@]}" >&2
+            printf '%s\n' "${TARBALLS[@]}" >&2
+            exit 1
+          fi
+          TARBALL="${TARBALLS[0]}"
+          SUMFILE="$RUNNER_TEMP/pack/SHA256SUMS"
+          printf '%s  %s\n' "$(sha256sum "$TARBALL" | cut -d' ' -f1)" "$(basename "$TARBALL")" > "$SUMFILE"
+          {
+            echo "TARBALL=$TARBALL"
+            echo "TARBALL_NAME=$(basename "$TARBALL")"
+            echo "SHA256SUMS=$SUMFILE"
+          } >> "$GITHUB_ENV"
+
+      - name: Gate tarball
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/pack_gate.py \
+            --root . \
+            --tarball "$TARBALL" \
+            --tag "$TAG" \
+            --summary-file "$RUNNER_TEMP/pack.json"
+
+      - name: Write digest summary
+        if: success()
+        run: |
+          python3 - "$RUNNER_TEMP/pack.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json
+          import sys
+
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          print("### Validated npm tarball\n")
+          print(f"- Package: {data['name']}@{data['version']}")
+          print(f"- Tarball: {data['tarball_name']} ({data['size']} bytes)")
+          print(f"- SHA-256: `{data['sha256']}`")
+          PY
+
+      - name: Set digest outputs
+        id: digest
+        run: |
+          set -euo pipefail
+          {
+            echo "sha256=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["sha256"])' "$RUNNER_TEMP/pack.json")"
+            echo "size=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["size"])' "$RUNNER_TEMP/pack.json")"
+            echo "tarball_name=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["tarball_name"])' "$RUNNER_TEMP/pack.json")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload validated tarball
+        # The artifact contains the exact tarball and its SHA-256SUMS sidecar.
+        # The digest is also carried in the same run through jobs.verify.outputs
+        # and the step summary; the release job recomputes it from the downloaded
+        # file and refuses to publish on mismatch.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-tarball-${{ github.ref_name }}
+          path: |
+            ${{ env.TARBALL }}
+            ${{ env.SHA256SUMS }}
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    if: >-
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      !github.event.deleted &&
+      github.repository == 'WUZICANGJIE/dsh-a2a'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REGISTRY: https://registry.npmjs.org/
+    steps:
+      - name: Download validated tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-tarball-${{ github.ref_name }}
+          path: dist
+
+      - name: Verify artifact digest
+        # Recompute the digest from the downloaded artifact and compare it with
+        # the digest produced by the verify job in this same run.
+        env:
+          EXPECTED_SHA256: ${{ needs.verify.outputs.sha256 }}
+          EXPECTED_SIZE: ${{ needs.verify.outputs.size }}
+        run: |
+          set -euo pipefail
+          mapfile -t TARBALLS < <(find dist -type f -name '*.tgz' -print)
+          if [ "${#TARBALLS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one tarball in the artifact, found ${#TARBALLS[@]}" >&2
+            printf '%s\n' "${TARBALLS[@]}" >&2
+            exit 1
+          fi
+          TARBALL="${TARBALLS[0]}"
+          ACTUAL_SHA256=$(sha256sum "$TARBALL" | cut -d' ' -f1)
+          ACTUAL_SIZE=$(wc -c < "$TARBALL" | tr -d ' ')
+          if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::Artifact digest mismatch: $ACTUAL_SHA256 != $EXPECTED_SHA256" >&2
+            exit 1
+          fi
+          if [ "$ACTUAL_SIZE" != "$EXPECTED_SIZE" ]; then
+            echo "::error::Artifact size mismatch: $ACTUAL_SIZE != $EXPECTED_SIZE" >&2
+            exit 1
+          fi
+          SUMFILE=$(find dist -type f -name SHA256SUMS -print -quit)
+          if [ -z "$SUMFILE" ]; then
+            echo "::error::Artifact is missing SHA256SUMS" >&2
+            exit 1
+          fi
+          ( cd "$(dirname "$SUMFILE")" && sha256sum -c "$(basename "$SUMFILE")" )
+          echo "TARBALL=$TARBALL" >> "$GITHUB_ENV"
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org/
+          package-manager-cache: false
+
+      - name: Publish to npm
+        run: |
+          set -euo pipefail
+          # npm treats an unprefixed dist/file.tgz as GitHub shorthand.
+          npm publish "$(realpath -- "$TARBALL")" --access public --ignore-scripts --registry="$REGISTRY"
+
+      - name: Verify registry readback
+        run: |
+          set -euo pipefail
+          python3 - "$TARBALL" <<'PY'
+          import base64
+          import hashlib
+          import io
+          import json
+          import os
+          import sys
+          import tarfile
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          tarball = sys.argv[1]
+          with open(tarball, "rb") as handle:
+              payload = handle.read()
+          with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
+              manifest = json.load(archive.extractfile("package/package.json"))
+          name = manifest["name"]
+          version = manifest["version"]
+          integrity = "sha512-" + base64.b64encode(hashlib.sha512(payload).digest()).decode("ascii")
+          url = (
+              os.environ["REGISTRY"].rstrip("/")
+              + "/"
+              + urllib.parse.quote(name, safe="")
+              + "/"
+              + urllib.parse.quote(version, safe="")
+          )
+          # npm may acknowledge a publish before the version is publicly visible.
+          # Retry readback only; do not submit a second publish.
+          deadline = time.monotonic() + 480
+          while True:
+              try:
+                  request = urllib.request.Request(
+                      f"{url}?verify={time.time_ns()}", headers={"Cache-Control": "no-cache"}
+                  )
+                  with urllib.request.urlopen(request, timeout=10) as response:
+                      metadata = json.load(response)
+                  if (metadata["name"], metadata["version"], metadata["dist"]["integrity"]) != (
+                      name, version, integrity
+                  ):
+                      raise SystemExit(f"registry identity or integrity mismatch for {name}@{version}")
+                  package_url = url.rsplit("/", 1)[0]
+                  request = urllib.request.Request(
+                      f"{package_url}?verify={time.time_ns()}", headers={"Cache-Control": "no-cache"}
+                  )
+                  with urllib.request.urlopen(request, timeout=10) as response:
+                      package = json.load(response)
+                  if package["name"] != name:
+                      raise SystemExit("registry package identity mismatch")
+                  if package.get("dist-tags", {}).get("latest") == version:
+                      print(f"OK {name}@{version} integrity and latest match")
+                      break
+                  reason = "latest dist-tag mismatch"
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 404 and exc.code != 429 and exc.code < 500:
+                      raise
+                  reason = f"HTTP {exc.code}"
+              except (urllib.error.URLError, TimeoutError) as exc:
+                  reason = type(exc).__name__
+              remaining = deadline - time.monotonic()
+              if remaining <= 0:
+                  raise SystemExit(f"registry readback timed out after publish: {reason}")
+              print(f"Waiting for npm to expose {name}@{version}: {reason}", flush=True)
+              time.sleep(min(20, remaining))
+          PY

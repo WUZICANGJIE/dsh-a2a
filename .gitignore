@@ -1,0 +1,8 @@
+node_modules/
+.tmp/
+.smoke-*/
+.fixture-*/
+.test-*/
+.release/
+__pycache__/
+*.tgz
