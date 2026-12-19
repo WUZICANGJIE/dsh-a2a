@@ -217,7 +217,7 @@ export function apply(ctx) {
   const store = new Settings(ctx)
   const lifecycle = new AbortController()
   ctx.effect(() => () => lifecycle.abort(), 'dsh-a2a: outbound lifetime')
-  for (const tool of createTools(store, lifecycle.signal)) {
+  for (const tool of createTools(store, lifecycle.signal, ctx)) {
     ctx.effect(() => ctx.tools.register(tool), `dsh-a2a: ${tool.name}`)
   }
   ctx.inject(['webServer'], child => {

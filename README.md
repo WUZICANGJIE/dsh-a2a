@@ -8,7 +8,8 @@ dsh plugin --profile web add @wuzicangjie/dsh-a2a
 
 重启 DSH，刷新网页，打开 **设置 → A2A**。在**出站连接**中添加对端名称、基址和令牌，保存后点击**测试连接**。点击卡片右上角的测试结果，查看协议能力、技能或失败原因。测试只读取公开能力卡片，不代表已获任务权限。非回环地址携带令牌必须使用 HTTPS。
 
-- **出站连接**：`a2a_list` 查看对端，`a2a_send` 发送消息，`a2a_task` 查询，`a2a_cancel` 取消。同一 DSH 会话自动续聊；`new_conversation: true` 重开，`context_id` 指定对话。`wait: false` 请求立即返回任务 ID；对自报为 Hermes Agent 且支持流式传输的对端，插件从 SSE 首帧取得真实任务 ID。首帧返回后，后台 SSE 使用独立的 30 分钟保活期限，不受首帧等待超时影响。其他对端需支持 `returnImmediately`，否则仍可能阻塞。
+- **出站连接**：`a2a_list` 查看对端，`a2a_send` 发送消息，`a2a_task` 查询，`a2a_cancel` 取消。同一 DSH 会话自动续聊；`new_conversation: true` 重开，`context_id` 指定对话。同一对端的同一对话按顺序发送，前一任务结束后才发送下一条；不同对话可并行。
+- **等待与超时**：默认等待结果，`wait: false` 请求提前返回任务 ID。支持流式传输的对端优先使用 SSE；收到任务 ID 后，即使等待超时，后台仍可继续接收最多 30 分钟，并向原会话通知结果。非流式对端若忽略 `returnImmediately`，仍可能阻塞。只有 `retry_safe: true` 表示尚未发送，可安全重试；否则请先用任务 ID 查询或取消，无 ID 也不能断定对端未执行。
 - **入站连接**：默认关闭。设置独立 Bearer 令牌后开启，在线后可复制 Agent Card 和 RPC 地址。反代时填写对端可达的对外基址。卡片 `/.well-known/agent-card.json` 和 `/.well-known/agent.json` 公开，`POST /a2a` 需要令牌。不要同时启用占用相同路径或工具名的插件。
 - **权限**：仅向受信网络开放，限制来源 IP。持有令牌者共享任务和上下文；请求会进入 DSH 日志和模型。`safe` 仅开放选定读取和检索工具，**不是文件沙箱**；`full` 按宿主审批策略开放本地工具。两种模式均禁止 A2A 回调、子代理和工作流等派生入口。`full` 可执行本地命令，并非安全隔离。默认工作区为配置目录下的 `.a2a-sessions`，单次运行限时 30 分钟。修改入站设置会停止当前任务。
 

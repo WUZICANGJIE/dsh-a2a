@@ -24,7 +24,8 @@ function tools(url) {
 
 test('Hermes JSONRPC, 404 alias, tenant, scoped memory, polling and bare results', async t => {
   const calls = [],
-    paths = []
+    paths = [],
+    jobs = new Map()
   const url = await listen(t, async (req, res) => {
     assert.equal(req.headers['a2a-version'], '1.0')
     assert.equal(req.headers.authorization, 'Bearer test-token')
@@ -48,22 +49,25 @@ test('Hermes JSONRPC, 404 alias, tenant, scoped memory, polling and bare results
     assert.equal(jsonrpc, '2.0')
     assert.equal(params.tenant, 'lab')
     let result
-    if (method === 'SendMessage') {
+    if (method === 'SendStreamingMessage') {
       assert.equal(params.message.role, 'ROLE_USER')
       assert.deepEqual(params.message.parts, [{ text: 'hi' }])
       assert.ok(params.message.messageId)
+      const contextId = params.message.contextId || `ctx${calls.length}`
+      const taskId = contextId === 'ctx1' ? 'job' : `job${calls.length}`
+      jobs.set(taskId, contextId)
       result = {
         task: {
-          id: 'job',
-          contextId: params.message.contextId || `ctx${calls.length}`,
+          id: taskId,
+          contextId,
           status: { state: 'TASK_STATE_WORKING' },
         },
       }
     } else {
-      assert.equal(params.id, 'job')
+      assert.ok(jobs.has(params.id))
       result = {
-        id: 'job',
-        contextId: 'ctx1',
+        id: params.id,
+        contextId: jobs.get(params.id),
         status: { state: method === 'CancelTask' ? 'TASK_STATE_CANCELED' : 'TASK_STATE_COMPLETED' },
         artifacts: [{ artifactId: 'a', parts: [{ text: 'answer test-token' }] }],
       }
@@ -86,24 +90,30 @@ test('Hermes JSONRPC, 404 alias, tenant, scoped memory, polling and bare results
   assert.doesNotMatch(JSON.stringify(reply), /test-token/)
   assert.deepEqual(
     calls.map(c => c.method),
-    ['SendMessage', 'GetTask'],
+    ['SendStreamingMessage', 'GetTask'],
   )
-  const send = extra => call('send', { ...args, wait: false, ...extra })
+  const send = async extra => {
+    const answer = await call('send', { ...args, wait: false, ...extra })
+    assert.equal(answer.status, 'TASK_STATE_WORKING')
+    return answer
+  }
   assert.equal((await send()).task_id, 'job')
   assert.equal(calls[2].params.configuration.returnImmediately, true)
   assert.equal(calls[2].params.message.contextId, 'ctx1')
   await send({ new_conversation: true })
   assert.notEqual(calls[3].params.message.contextId, 'ctx1')
   await send()
-  assert.equal(calls[4].params.message.contextId, 'ctx4')
+  assert.equal(calls[4].method, 'GetTask')
+  assert.equal(calls[4].params.id, 'job4')
+  assert.equal(calls[5].params.message.contextId, 'ctx4')
   await send({ context_id: 'custom' })
-  assert.equal(calls[5].params.message.contextId, 'custom')
+  assert.equal(calls[6].params.message.contextId, 'custom')
   await call('send', { ...args, wait: false }, 'two')
-  assert.notEqual(calls[6].params.message.contextId, 'custom')
+  assert.notEqual(calls[7].params.message.contextId, 'custom')
   assert.match((await call('task', { agent: 'hermes', task_id: 'job' })).reply, /answer/)
   assert.equal((await call('cancel', { agent: 'hermes', task_id: 'job' })).status, 'TASK_STATE_CANCELED')
   for (const agent of ['off', url]) assert.equal((await call('send', { ...args, agent })).status, 'error')
-  assert.equal(calls.length, 9)
+  assert.equal(calls.length, 10)
 })
 
 test('card redirects stay same-origin, RPC redirect refused, byte and token limits', async t => {

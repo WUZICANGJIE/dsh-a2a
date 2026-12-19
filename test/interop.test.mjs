@@ -739,3 +739,68 @@ test('connection details return full redacted prose, 50 skills and actionable ca
   assert.equal(failure.error, 'HTTP 503')
   assert.doesNotMatch(JSON.stringify(failure), /untrusted failure body/)
 })
+test('inbound /a2a serializes a context, isolates parallel sessions and reads back cancellation', async t => {
+  const { ctx, enable, rpc } = await fixture(t)
+  await enable()
+  ctx.hold = true
+  const call = async (method, params) => (await (await rpc(method, params)).json()).result
+  const start = async (contextId, text) => (await call('SendMessage', {
+    message: { ...message, contextId, messageId: text, parts: [{ text }] },
+    configuration: { returnImmediately: true },
+  })).task
+  const read = task => call('GetTask', { id: task.id })
+  const a = await start('same', 'first')
+  const b = await start('same', 'second')
+  const c = await start('other', 'independent')
+  assert.equal((await read(a)).status.state, 'TASK_STATE_WORKING')
+  assert.equal((await read(b)).status.state, 'TASK_STATE_SUBMITTED')
+  assert.equal((await read(c)).status.state, 'TASK_STATE_WORKING')
+  assert.equal(ctx.created.length, 2)
+  assert.notEqual(ctx.created[0].sessionId, ctx.created[1].sessionId)
+  assert.deepEqual(ctx.sends.map(msg => msg.content[0].text.split('\n').at(-1)), ['first', 'independent'])
+  ctx.hold = false
+  ctx.answer = 'only second'
+  const canceled = await call('CancelTask', { id: a.id })
+  assert.equal(canceled.status.state, 'TASK_STATE_CANCELED')
+  assert.deepEqual(await read(a), canceled)
+  const second = await read(b)
+  assert.equal(second.status.state, 'TASK_STATE_COMPLETED')
+  assert.equal(second.artifacts[0].parts[0].text, 'only second')
+  assert.equal((await read(c)).status.state, 'TASK_STATE_WORKING')
+  assert.equal(ctx.created.length, 2)
+  assert.equal(ctx.canceled, 1)
+})
+
+test('inbound /a2a timeout aborts the driver and remains FAILED on GetTask', async t => {
+  const { ctx, admin, enable, rpc } = await fixture(t)
+  await enable()
+  assert.equal((await admin('server', { timeoutSeconds: 1 })).status, 200)
+  ctx.hold = true
+  const { task } = (await (await rpc('SendMessage', { message })).json()).result
+  assert.equal(task.status.state, 'TASK_STATE_FAILED')
+  assert.match(task.status.message.parts[0].text, /timed out/)
+  assert.equal(ctx.canceled, 1)
+  assert.deepEqual((await (await rpc('GetTask', { id: task.id })).json()).result, task)
+})
+test('bundled async send resolves the original agent through the DSH service', async t => {
+  const { ctx, base, enable, admin, tools } = await fixture(t)
+  await enable()
+  await admin('agent', { name: 'local', url: base }, { token: 'inbound-test-key' })
+  const notices = [], lookups = []
+  const owner = { id: 'local-owner', status: 'idle', followup: msg => notices.push(msg) }
+  ctx.agents.get = id => {
+    lookups.push(id)
+    return owner
+  }
+  const send = async wait => JSON.parse(await tools.get('a2a_send').execute(
+    { agent: 'local', message: 'hello', wait }, { agent: owner },
+  ))
+  const first = await send(false)
+  assert.equal(first.status, 'TASK_STATE_SUBMITTED')
+  const second = await send(true)
+  assert.equal(second.context_id, first.context_id)
+  assert.equal(second.status, 'TASK_STATE_COMPLETED')
+  assert.deepEqual(lookups, [owner.id])
+  assert.equal(notices.length, 1)
+  assert.match(notices[0].content[0].text, /DSH reply/)
+})
