@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { check, httpURL, checkTokenTransport, PublicError, secretPatterns, assertPublic, service } from './config.js'
+import {
+  check,
+  httpURL,
+  checkTokenTransport,
+  PublicError,
+  secretPatterns,
+  assertPublic,
+  assertNoSecretPatterns,
+  service,
+} from './config.js'
 
 const limit = 4 * 1024 * 1024
 const pending = new Set(['TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING'])
@@ -38,7 +47,11 @@ async function readJSON(response) {
     check(size <= limit, 'Response too large', 'tooLarge')
     chunks.push(chunk)
   }
-  return JSON.parse(Buffer.concat(chunks).toString())
+  const first = chunks[0]
+  const body = chunks.length === 1
+    ? Buffer.from(first.buffer, first.byteOffset, first.byteLength)
+    : Buffer.concat(chunks, size)
+  return JSON.parse(body.toString())
 }
 // These values are routing or lookup keys, not prose. A masked key is unusable
 // and can accidentally name a different resource on a subsequent call.
@@ -126,13 +139,15 @@ async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, t
     })
     if (!res.ok || !res.headers.get('content-type')?.startsWith('text/event-stream'))
       return await readJSON(res)
+    // This send’s credential set is complete. Reuse its encodings only within this stream.
+    const patterns = secretPatterns(secrets)
     const first = Promise.withResolvers()
     function accept(body) {
       const task = body.result.task
       if (pending.has(task?.status?.state)) {
         check(validId(task.contextId) && task.role == null, 'Invalid streaming task')
-        checkIdentifiers(task, secrets)
-        result(task)
+        assertNoSecretPatterns(identifierValues(task), patterns)
+        tracking.initial = result(task)
         signal.throwIfAborted()
         slot.taskId = task.id
         slot.status = task.status.state
@@ -144,7 +159,7 @@ async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, t
     }
     // Before admission this rejects the request. After it, undefined signals
     // that the stream ended without a trustworthy terminal observation.
-    slot.done = readStream(res, id, secrets, slot, accept).catch(first.reject).finally(cleanup)
+    slot.done = readStream(res, id, patterns, slot, accept).catch(first.reject).finally(cleanup)
     return await first.promise
   } catch (error) {
     stop()
@@ -153,21 +168,25 @@ async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, t
     if (!slot.taskId) cleanup()
   }
 }
-async function readStream(response, id, secrets, slot, onFirst) {
+async function readStream(response, id, patterns, slot, onFirst) {
   const decoder = new TextDecoder()
-  let size = 0, buffer = '', task
+  let size = 0, partial = '', task
+  const fields = []
   for await (const chunk of response.body) {
     size += chunk.byteLength
     check(size <= limit, 'Response too large')
-    buffer += decoder.decode(chunk, { stream: true })
-    const events = buffer.split(/\r?\n\r?\n/)
-    buffer = events.pop()
-    for (const event of events) {
-      const data = event
-        .split(/\r?\n/)
-        .filter(line => line.startsWith('data:'))
-        .map(line => line.slice(5))
-        .join('\n')
+    // Split only newly decoded text. A large data line can span many chunks.
+    const lines = decoder.decode(chunk, { stream: true }).split('\n')
+    lines[0] = partial + lines[0]
+    partial = lines.pop()
+    for (let line of lines) {
+      if (line.endsWith('\r')) line = line.slice(0, -1)
+      if (line) {
+        if (line.startsWith('data:')) fields.push(line.slice(5))
+        continue
+      }
+      const data = fields.join('\n')
+      fields.length = 0
       if (!data) continue
       const body = JSON.parse(data)
       checkRPC(body, id)
@@ -181,18 +200,18 @@ async function readStream(response, id, secrets, slot, onFirst) {
       }
       const update = value.artifactUpdate ?? value.statusUpdate
       if (!update) continue
-      checkIdentifiers(update, secrets)
+      assertNoSecretPatterns(identifierValues(update), patterns)
       check(
         update.taskId === task.id && (update.contextId == null || update.contextId === task.contextId),
         'Mismatched streaming task',
       )
       if (value.artifactUpdate) {
-        assertPublic([update.artifact.artifactId], secrets)
+        assertNoSecretPatterns([update.artifact.artifactId], patterns)
         task.artifacts.push(update.artifact)
       } else {
         task.status = update.status
         if (!pending.has(task.status.state)) {
-          checkIdentifiers(task, secrets)
+          assertNoSecretPatterns(identifierValues(task), patterns)
           return result(task)
         }
         slot.status = task.status.state
@@ -300,16 +319,16 @@ export async function discover(
 }
 
 function parts(item) {
-  return (item?.parts ?? [])
-    .map(p => (typeof p.text === 'string' ? p.text : ''))
-    .filter(Boolean)
-    .join('\n')
+  const texts = []
+  item?.parts?.forEach(p => {
+    if (typeof p.text === 'string' && p.text) texts.push(p.text)
+  })
+  return texts.join('\n')
 }
-function checkIdentifiers(value, secrets) {
-  assertPublic(
-    [value?.id, value?.taskId, value?.contextId, ...(value?.artifacts ?? []).map(a => a?.artifactId)],
-    secrets,
-  )
+function identifierValues(value) {
+  const values = [value?.id, value?.taskId, value?.contextId]
+  value?.artifacts?.forEach(a => values.push(a?.artifactId))
+  return values
 }
 function result(value, contextId, taskId) {
   const message = value?.role === 'ROLE_AGENT' && Array.isArray(value.parts)
@@ -317,16 +336,17 @@ function result(value, contextId, taskId) {
   check(states.has(status) && (message || validId(value.id)), 'Invalid A2A response')
   check(value.contextId == null || validId(value.contextId), 'Invalid context ID')
   check(value.taskId == null || validId(value.taskId), 'Invalid task ID')
-  const artifacts = (value.artifacts ?? []).map(a => ({
-    artifactId: typeof a.artifactId === 'string' ? a.artifactId : undefined,
-    name: typeof a.name === 'string' ? a.name : undefined,
-    text: parts(a),
-  }))
-  const text =
-    artifacts
-      .map(a => a.text)
-      .filter(Boolean)
-      .join('\n') || parts(value.status?.message ?? value)
+  const texts = []
+  const artifacts = (value.artifacts ?? []).map(a => {
+    const text = parts(a)
+    if (text) texts.push(text)
+    return {
+      artifactId: typeof a.artifactId === 'string' ? a.artifactId : undefined,
+      name: typeof a.name === 'string' ? a.name : undefined,
+      text,
+    }
+  })
+  const text = texts.join('\n') || parts(value.status?.message ?? value)
   const redundant = artifacts.length === 1 && !artifacts[0].name && artifacts[0].text === text
   return {
     status,
@@ -609,7 +629,7 @@ export function createTools(store, lifecycle, ctx) {
     const peerKey = JSON.stringify([peer.id ?? peer.name, peer.url])
     const taskKey = id => JSON.stringify([peerKey, id])
     const turn = send ? reserve(lanes, contexts, peerKey, session, args) : undefined
-    const tracking = {}
+    const tracking = { initial: undefined }
     let sent = false, task
     try {
       const token = await store.secret(peer)
@@ -622,7 +642,7 @@ export function createTools(store, lifecycle, ctx) {
       const client = await discover(peer, token, signal, streams, lifecycle, seen)
       async function query(id, signal, contextId, method = 'GetTask') {
         const value = await client.call(method, { id }, { signal })
-        checkIdentifiers(value, seen)
+        assertPublic(identifierValues(value), seen)
         const answer = result(value, contextId, id)
         check(answer.task_id === id, 'Mismatched task ID')
         check(!contextId || contextId === answer.context_id, 'Mismatched context ID')
@@ -669,8 +689,12 @@ export function createTools(store, lifecycle, ctx) {
         configuration: { returnImmediately: !wait },
       }
       const value = await client.call('SendMessage', params, { tracking })
-      checkIdentifiers(value, seen)
-      const last = result(value, contextId)
+      // Pending SSE tasks were already checked and projected before admission.
+      let last = tracking.initial
+      if (!last) {
+        assertPublic(identifierValues(value), seen)
+        last = result(value, contextId)
+      }
       turn.bind(last.context_id)
       if (!pending.has(last.status)) return last
       lifecycle?.throwIfAborted()

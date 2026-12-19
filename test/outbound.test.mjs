@@ -139,6 +139,70 @@ test('card redirects stay same-origin, RPC redirect refused, byte and token limi
   assert.equal(hits, 0)
   await assert.rejects(discover({ ...peer, url: 'http://example.invalid' }, 'key'), /HTTPS/)
 })
+test('fragmented SSE preserves UTF-8, multiline data and mixed delimiters; EOF is not a delimiter', async t => {
+  const url = 'http://127.0.0.1'
+  const text = '分片🐈'.repeat(40)
+  let ending = '\n'
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    if (!options.body) return Response.json({ name: 'peer', url, capabilities: { streaming: true } })
+    const { id } = JSON.parse(options.body)
+    const message = { role: 'ROLE_AGENT', parts: [{ text }] }
+    const bytes = Buffer.from(
+      `: ping\r\n\r\nevent: result\ndata: {"id":"${id}",\r\n: ignored\ndata: "jsonrpc":"2.0",` +
+        `\ndata: "result":${JSON.stringify({ message })}}\r\n${ending}`,
+    )
+    const body = new ReadableStream({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte))
+        controller.close()
+      },
+    })
+    return new Response(body, { headers: { 'content-type': 'text/event-stream' } })
+  })
+  const client = await discover({ ...peer, url })
+  assert.deepEqual((await client.call('SendMessage', {})).parts, [{ text }])
+  ending = ''
+  await assert.rejects(client.call('SendMessage', {}), /Incomplete A2A stream/)
+})
+
+test('SSE checks every update against one set of credential patterns per stream', async t => {
+  let scans = 0
+  const secrets = {
+    *[Symbol.iterator]() {
+      scans++
+      yield 'other+key'
+    },
+  }
+  const url = 'http://127.0.0.1'
+  let artifactId = 'ok'
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    if (!options.body) return Response.json({ name: 'peer', url, capabilities: { streaming: true } })
+    const { id } = JSON.parse(options.body)
+    const task = { id: 't', contextId: 'c', status: { state: 'TASK_STATE_WORKING' } }
+    const events = [
+      { task },
+      ...Array(12).fill({ statusUpdate: { taskId: task.id, status: task.status } }),
+      { artifactUpdate: { taskId: task.id, artifact: { artifactId, parts: [{ text: 'answer' }] } } },
+      { statusUpdate: { taskId: task.id, status: { state: 'TASK_STATE_COMPLETED' } } },
+    ]
+    const body = events.map(result => `data: ${JSON.stringify({ id, jsonrpc: '2.0', result })}\n\n`).join('')
+    return new Response(body, { headers: { 'content-type': 'text/event-stream' } })
+  })
+  const streams = new Set()
+  const client = await discover({ ...peer, url }, '', undefined, streams, undefined, secrets)
+  async function send() {
+    const tracking = {}
+    await client.call('SendMessage', {}, { tracking })
+    const answer = await tracking.stream.done
+    assert.equal(streams.size, 0)
+    return answer
+  }
+  assert.match((await send()).reply, /answer/)
+  assert.equal(scans, 1)
+  artifactId = 'bad-other%2Bkey'
+  assert.equal(await send(), undefined)
+})
+
 test('Hermes streaming peer: async send returns its initial task without abandoning the stream', async t => {
   let finish
   const ended = new Promise(resolve => {

@@ -23,7 +23,8 @@ export async function read(req) {
     chunks.push(chunk)
   }
   try {
-    return JSON.parse(Buffer.concat(chunks).toString())
+    const body = chunks.length === 1 && Buffer.isBuffer(chunks[0]) ? chunks[0] : Buffer.concat(chunks, size)
+    return JSON.parse(body.toString())
   } catch {
     throw new RpcError(-32700, 'Parse error')
   }
@@ -72,7 +73,7 @@ export function sse(rec, id, res) {
   })
   let slow,
     closed = false
-  const timer = setInterval(() => write(': keepalive\n\n'), 15000).unref()
+  const timer = setInterval(() => send(': keepalive\n\n'), 15000).unref()
   function drain() {
     clearTimeout(slow)
     slow = undefined
@@ -89,11 +90,12 @@ export function sse(rec, id, res) {
     cleanup()
     res.destroy()
   }
-  function write(data) {
+  function send(data) {
     if (closed || res.destroyed || res.writableEnded) return cleanup()
     if (res.writableLength > 512 * 1024) return disconnect()
+    const chunk = typeof data === 'string' ? data : `data: ${JSON.stringify(result(id, data))}\n\n`
     try {
-      if (!res.write(data) && !slow) {
+      if (!res.write(chunk) && !slow) {
         slow = setTimeout(disconnect, 10000).unref()
         res.once('drain', drain)
       }
@@ -101,7 +103,6 @@ export function sse(rec, id, res) {
       disconnect()
     }
   }
-  const send = data => write(`data: ${JSON.stringify(result(id, data))}\n\n`)
   function notify({ id: taskId, contextId, status, artifacts, metadata }) {
     for (const artifact of artifacts ?? [])
       send({ artifactUpdate: { taskId, contextId, artifact, lastChunk: true } })
@@ -123,13 +124,15 @@ function list(tasks, p) {
   const size = p.pageSize ?? 50
   validate(Number.isInteger(size) && size > 0 && size <= 100)
   const after = p.statusTimestampAfter
-  if (after !== undefined)
+  let since = 0
+  if (after !== undefined) {
     validate(
       typeof after === 'string' &&
-        /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(after) &&
-        Number.isFinite(Date.parse(after)),
+        /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(after),
     )
-  const since = after === undefined ? 0 : Date.parse(after)
+    since = Date.parse(after)
+    validate(Number.isFinite(since))
+  }
   const filter = JSON.stringify([p.contextId, p.status, after, p.includeArtifacts])
   let cursor
   if (p.pageToken !== undefined && p.pageToken !== '') {
@@ -144,36 +147,31 @@ function list(tasks, p) {
     validate(Number.isSafeInteger(decoded.time))
     cursor = decoded
   }
-  const matches = [...tasks.records.values()]
-    .filter(
-      ({ task }) =>
-        (!p.contextId || task.contextId === p.contextId) &&
-        (!p.status || task.status.state === p.status) &&
-        Date.parse(task.status.timestamp) >= since,
-    )
-    .sort(
-      (a, b) =>
-        Date.parse(b.task.status.timestamp) - Date.parse(a.task.status.timestamp) || b.order - a.order,
-    )
-  const remaining = cursor
-    ? matches.filter(rec => {
-        const time = Date.parse(rec.task.status.timestamp)
-        return time < cursor.time || (time === cursor.time && rec.order < cursor.order)
-      })
-    : matches
+  let totalSize = 0
+  const remaining = []
+  for (const { task, order } of tasks.records.values()) {
+    if (p.contextId && task.contextId !== p.contextId) continue
+    if (p.status && task.status.state !== p.status) continue
+    const time = Date.parse(task.status.timestamp)
+    if (!Number.isFinite(time) || time < since) continue
+    totalSize++
+    if (cursor && (time > cursor.time || (time === cursor.time && order >= cursor.order))) continue
+    remaining.push({ task, time, order })
+  }
+  remaining.sort((a, b) => b.time - a.time || b.order - a.order)
   const page = remaining
     .slice(0, size)
     .map(({ task: { artifacts, ...rest } }) => (p.includeArtifacts ? { ...rest, artifacts } : rest))
   return {
     tasks: page,
-    totalSize: matches.length,
+    totalSize,
     pageSize: size,
     nextPageToken:
       remaining.length > size
         ? Buffer.from(
             JSON.stringify({
               filter,
-              time: Date.parse(remaining[size - 1].task.status.timestamp),
+              time: remaining[size - 1].time,
               order: remaining[size - 1].order,
             }),
           ).toString('base64url')

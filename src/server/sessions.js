@@ -214,7 +214,8 @@ export async function turn(ctx, entry, text, signal) {
     if (entry.fresh) {
       entry.fresh = false
       try {
-        const title = `A2A: ${text.replace(/\s+/g, ' ').slice(0, 64)}`
+        // Only the first 64 fields can contribute to a 64-character title.
+        const title = `A2A: ${text.split(/\s+/, 64).join(' ').slice(0, 64)}`
         Promise.resolve(service(ctx, 'sessionTitle')?.rename(agent.session, title)).catch(() => {})
       } catch {
         /* Naming is optional. */

@@ -97,6 +97,23 @@ test('idle release resumes persisted ID and task cache evicts only completed wor
   assert.equal(ctx.resumed[0], ctx.created[0].sessionId)
   await tasks.close()
 })
+test('eviction uses completion order, preserving open questions and recently canceled ones', async t => {
+  const ctx = host()
+  const tasks = new Tasks(ctx, config)
+  t.after(() => tasks.close())
+  ctx.answer = '[INPUT_REQUIRED] clarify'
+  const open = await tasks.start('abc', 'open').done
+  const changed = await tasks.start('abc', 'later canceled').done
+  ctx.answer = 'ok'
+  const oldest = await tasks.start('abc', 'oldest').done
+  for (let i = 0; i < 197; i++) await tasks.start('abc', 'next').done
+  tasks.cancel(changed.id)
+  await tasks.start('abc', 'overflow').done
+  assert.throws(() => tasks.find(oldest.id), /Task not found/)
+  assert.equal(tasks.find(open.id).task.status.state, 'TASK_STATE_INPUT_REQUIRED')
+  assert.equal(tasks.find(changed.id).task.status.state, 'TASK_STATE_CANCELED')
+})
+
 test('inspect the mounted catalog on 0.2 and 0.3, reject no-op masks and failed guards', async () => {
   for (const api of ['definitions', 'getAll'])
     for (const fail of ['mask', 'guard', null]) {
@@ -251,6 +268,29 @@ test('stuck disposal quarantines just its context, live and queue limits bound a
   assert.ok(one.finished && two.finished)
   assert.equal(ctx.disposed, 1)
 })
+test('SSE skips encoding a terminal status when its artifact already filled the buffer', () => {
+  let encoded = 0
+  const rec = { listeners: new Set(), task: { id: 'a' } }
+  const res = Object.assign(new EventEmitter(), {
+    writeHead() {},
+    write(chunk) {
+      if (chunk.includes('artifactUpdate')) this.writableLength = 600 * 1024
+      return !this.writableLength
+    },
+    destroy() {
+      this.destroyed = true
+    },
+  })
+  sse(rec, 1, res)
+  for (const notify of rec.listeners) {
+    notify({ id: 'a', artifacts: [{}], status: { state: 'TASK_STATE_COMPLETED', toJSON: () => ++encoded } })
+  }
+  assert.ok(res.destroyed)
+  assert.equal(rec.listeners.size, 0)
+  assert.equal(res.listenerCount('drain'), 0)
+  assert.equal(encoded, 0)
+})
+
 test('subscriber cap and backpressure remove stalled responses without blocking the turn', async () => {
   const ctx = host()
   ctx.hold = true

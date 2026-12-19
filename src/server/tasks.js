@@ -93,17 +93,23 @@ export class Tasks {
     let lane = this.lanes.get(contextId)
     if (this.quarantine.has(contextId) || lane?.closing) throw new RpcError(-32051, 'Context unavailable')
     if (lane && lane.depth >= this.limits.depth) throw new RpcError(-32051, 'Context queue limit reached')
-    let victim
+    let victim, victimId
     if (!lane && this.lanes.size + this.quarantine.size >= this.limits.live) {
-      victim = [...this.lanes]
-        .filter(([, other]) => other.entry && other.idle && !other.closing)
-        .sort(([, a], [, b]) => a.lastOrder - b.lastOrder)[0]
+      for (const [id, other] of this.lanes) {
+        if (!other.entry || !other.idle || other.closing) continue
+        if (!victim || other.lastOrder < victim.lastOrder) {
+          victim = other
+          victimId = id
+        }
+      }
       if (!victim) throw new RpcError(-32051, 'Session limit reached')
     }
     if (!prior && this.records.size >= 200) {
-      const stale = [...this.records.values()]
-        .filter(r => r.finished && r.task.status.state !== 'TASK_STATE_INPUT_REQUIRED')
-        .sort((a, b) => a.order - b.order)[0]
+      let stale
+      for (const rec of this.records.values()) {
+        if (!rec.finished || rec.task.status.state === 'TASK_STATE_INPUT_REQUIRED') continue
+        if (!stale || rec.order < stale.order) stale = rec
+      }
       if (!stale) throw new RpcError(-32051, 'Task limit reached')
       this.records.delete(stale.task.id)
     }
@@ -112,9 +118,9 @@ export class Tasks {
       if (victim) {
         // Reserve this idle handle's place synchronously; do not open a replacement
         // until its predecessor has actually released the DSH session.
-        const release = this.retire(...victim)
+        const release = this.retire(victimId, victim)
         lane.tail = bounded([release], this.limits.grace).then(() => {
-          lane.unavailable = this.quarantine.has(victim[0])
+          lane.unavailable = this.quarantine.has(victimId)
         })
       }
       this.lanes.set(contextId, lane)

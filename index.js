@@ -102,7 +102,9 @@ function secretPatterns(secrets) {
   return [...patterns].sort((a, b) => b.length - a.length);
 }
 function assertPublic(values, secrets) {
-  const patterns = secretPatterns(secrets);
+  assertNoSecretPatterns(values, secretPatterns(secrets));
+}
+function assertNoSecretPatterns(values, patterns) {
   for (const value of values) {
     if (typeof value === "string" && patterns.some((p) => value.includes(p)))
       throw new PublicError("A public field contains a credential", "secretConflict");
@@ -392,7 +394,9 @@ async function readJSON(response) {
     check(size <= limit, "Response too large", "tooLarge");
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString());
+  const first = chunks[0];
+  const body = chunks.length === 1 ? Buffer.from(first.buffer, first.byteOffset, first.byteLength) : Buffer.concat(chunks, size);
+  return JSON.parse(body.toString());
 }
 var identifiers = /* @__PURE__ */ new Set([
   "id",
@@ -473,8 +477,8 @@ async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, t
       const task = body.result.task;
       if (pending.has(task?.status?.state)) {
         check(validId(task.contextId) && task.role == null, "Invalid streaming task");
-        checkIdentifiers(task, secrets);
-        result(task);
+        assertNoSecretPatterns(identifierValues(task), patterns);
+        tracking.initial = result(task);
         signal.throwIfAborted();
         slot.taskId = task.id;
         slot.status = task.status.state;
@@ -490,8 +494,9 @@ async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, t
     });
     if (!res.ok || !res.headers.get("content-type")?.startsWith("text/event-stream"))
       return await readJSON(res);
+    const patterns = secretPatterns(secrets);
     const first = Promise.withResolvers();
-    slot.done = readStream(res, id, secrets, slot, accept).catch(first.reject).finally(cleanup);
+    slot.done = readStream(res, id, patterns, slot, accept).catch(first.reject).finally(cleanup);
     return await first.promise;
   } catch (error) {
     stop();
@@ -500,17 +505,24 @@ async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, t
     if (!slot.taskId) cleanup();
   }
 }
-async function readStream(response, id, secrets, slot, onFirst) {
+async function readStream(response, id, patterns, slot, onFirst) {
   const decoder = new TextDecoder();
-  let size = 0, buffer = "", task;
+  let size = 0, partial = "", task;
+  const fields = [];
   for await (const chunk of response.body) {
     size += chunk.byteLength;
     check(size <= limit, "Response too large");
-    buffer += decoder.decode(chunk, { stream: true });
-    const events = buffer.split(/\r?\n\r?\n/);
-    buffer = events.pop();
-    for (const event of events) {
-      const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5)).join("\n");
+    const lines = decoder.decode(chunk, { stream: true }).split("\n");
+    lines[0] = partial + lines[0];
+    partial = lines.pop();
+    for (let line of lines) {
+      if (line.endsWith("\r")) line = line.slice(0, -1);
+      if (line) {
+        if (line.startsWith("data:")) fields.push(line.slice(5));
+        continue;
+      }
+      const data = fields.join("\n");
+      fields.length = 0;
       if (!data) continue;
       const body = JSON.parse(data);
       checkRPC(body, id);
@@ -524,18 +536,18 @@ async function readStream(response, id, secrets, slot, onFirst) {
       }
       const update2 = value.artifactUpdate ?? value.statusUpdate;
       if (!update2) continue;
-      checkIdentifiers(update2, secrets);
+      assertNoSecretPatterns(identifierValues(update2), patterns);
       check(
         update2.taskId === task.id && (update2.contextId == null || update2.contextId === task.contextId),
         "Mismatched streaming task"
       );
       if (value.artifactUpdate) {
-        assertPublic([update2.artifact.artifactId], secrets);
+        assertNoSecretPatterns([update2.artifact.artifactId], patterns);
         task.artifacts.push(update2.artifact);
       } else {
         task.status = update2.status;
         if (!pending.has(task.status.state)) {
-          checkIdentifiers(task, secrets);
+          assertNoSecretPatterns(identifierValues(task), patterns);
           return result(task);
         }
         slot.status = task.status.state;
@@ -625,13 +637,16 @@ async function discover(peer, token, signal = AbortSignal.timeout(peer.timeoutSe
   };
 }
 function parts(item) {
-  return (item?.parts ?? []).map((p) => typeof p.text === "string" ? p.text : "").filter(Boolean).join("\n");
+  const texts = [];
+  item?.parts?.forEach((p) => {
+    if (typeof p.text === "string" && p.text) texts.push(p.text);
+  });
+  return texts.join("\n");
 }
-function checkIdentifiers(value, secrets) {
-  assertPublic(
-    [value?.id, value?.taskId, value?.contextId, ...(value?.artifacts ?? []).map((a) => a?.artifactId)],
-    secrets
-  );
+function identifierValues(value) {
+  const values = [value?.id, value?.taskId, value?.contextId];
+  value?.artifacts?.forEach((a) => values.push(a?.artifactId));
+  return values;
 }
 function result(value, contextId, taskId) {
   const message = value?.role === "ROLE_AGENT" && Array.isArray(value.parts);
@@ -639,12 +654,17 @@ function result(value, contextId, taskId) {
   check(states.has(status2) && (message || validId(value.id)), "Invalid A2A response");
   check(value.contextId == null || validId(value.contextId), "Invalid context ID");
   check(value.taskId == null || validId(value.taskId), "Invalid task ID");
-  const artifacts = (value.artifacts ?? []).map((a) => ({
-    artifactId: typeof a.artifactId === "string" ? a.artifactId : void 0,
-    name: typeof a.name === "string" ? a.name : void 0,
-    text: parts(a)
-  }));
-  const text2 = artifacts.map((a) => a.text).filter(Boolean).join("\n") || parts(value.status?.message ?? value);
+  const texts = [];
+  const artifacts = (value.artifacts ?? []).map((a) => {
+    const text3 = parts(a);
+    if (text3) texts.push(text3);
+    return {
+      artifactId: typeof a.artifactId === "string" ? a.artifactId : void 0,
+      name: typeof a.name === "string" ? a.name : void 0,
+      text: text3
+    };
+  });
+  const text2 = texts.join("\n") || parts(value.status?.message ?? value);
   const redundant = artifacts.length === 1 && !artifacts[0].name && artifacts[0].text === text2;
   return {
     status: status2,
@@ -901,7 +921,7 @@ function createTools(store, lifecycle, ctx) {
     const peerKey = JSON.stringify([peer.id ?? peer.name, peer.url]);
     const taskKey = (id) => JSON.stringify([peerKey, id]);
     const turn2 = send ? reserve(lanes, contexts, peerKey, session, args) : void 0;
-    const tracking = {};
+    const tracking = { initial: void 0 };
     let sent = false, task;
     try {
       const token = await store.secret(peer);
@@ -914,7 +934,7 @@ function createTools(store, lifecycle, ctx) {
       const client = await discover(peer, token, signal, streams, lifecycle, seen);
       async function query2(id, signal2, contextId2, method = "GetTask") {
         const value2 = await client.call(method, { id }, { signal: signal2 });
-        checkIdentifiers(value2, seen);
+        assertPublic(identifierValues(value2), seen);
         const answer = result(value2, contextId2, id);
         check(answer.task_id === id, "Mismatched task ID");
         check(!contextId2 || contextId2 === answer.context_id, "Mismatched context ID");
@@ -961,8 +981,11 @@ function createTools(store, lifecycle, ctx) {
         configuration: { returnImmediately: !wait }
       };
       const value = await client.call("SendMessage", params, { tracking });
-      checkIdentifiers(value, seen);
-      const last = result(value, contextId);
+      let last = tracking.initial;
+      if (!last) {
+        assertPublic(identifierValues(value), seen);
+        last = result(value, contextId);
+      }
       turn2.bind(last.context_id);
       if (!pending.has(last.status)) return last;
       lifecycle?.throwIfAborted();
@@ -1250,7 +1273,7 @@ async function turn(ctx, entry, text2, signal) {
     if (entry.fresh) {
       entry.fresh = false;
       try {
-        const title = `A2A: ${text2.replace(/\s+/g, " ").slice(0, 64)}`;
+        const title = `A2A: ${text2.split(/\s+/, 64).join(" ").slice(0, 64)}`;
         Promise.resolve(service(ctx, "sessionTitle")?.rename(agent.session, title)).catch(() => {
         });
       } catch {
@@ -1360,22 +1383,32 @@ var Tasks = class {
     let lane = this.lanes.get(contextId);
     if (this.quarantine.has(contextId) || lane?.closing) throw new RpcError(-32051, "Context unavailable");
     if (lane && lane.depth >= this.limits.depth) throw new RpcError(-32051, "Context queue limit reached");
-    let victim;
+    let victim, victimId;
     if (!lane && this.lanes.size + this.quarantine.size >= this.limits.live) {
-      victim = [...this.lanes].filter(([, other]) => other.entry && other.idle && !other.closing).sort(([, a], [, b]) => a.lastOrder - b.lastOrder)[0];
+      for (const [id2, other] of this.lanes) {
+        if (!other.entry || !other.idle || other.closing) continue;
+        if (!victim || other.lastOrder < victim.lastOrder) {
+          victim = other;
+          victimId = id2;
+        }
+      }
       if (!victim) throw new RpcError(-32051, "Session limit reached");
     }
     if (!prior && this.records.size >= 200) {
-      const stale = [...this.records.values()].filter((r) => r.finished && r.task.status.state !== "TASK_STATE_INPUT_REQUIRED").sort((a, b) => a.order - b.order)[0];
+      let stale;
+      for (const rec2 of this.records.values()) {
+        if (!rec2.finished || rec2.task.status.state === "TASK_STATE_INPUT_REQUIRED") continue;
+        if (!stale || rec2.order < stale.order) stale = rec2;
+      }
       if (!stale) throw new RpcError(-32051, "Task limit reached");
       this.records.delete(stale.task.id);
     }
     if (!lane) {
       lane = { depth: 0, tail: Promise.resolve(), lastUsed: Date.now() };
       if (victim) {
-        const release = this.retire(...victim);
+        const release = this.retire(victimId, victim);
         lane.tail = bounded([release], this.limits.grace).then(() => {
-          lane.unavailable = this.quarantine.has(victim[0]);
+          lane.unavailable = this.quarantine.has(victimId);
         });
       }
       this.lanes.set(contextId, lane);
@@ -1501,7 +1534,8 @@ async function read(req) {
     chunks.push(chunk);
   }
   try {
-    return JSON.parse(Buffer.concat(chunks).toString());
+    const body = chunks.length === 1 && Buffer.isBuffer(chunks[0]) ? chunks[0] : Buffer.concat(chunks, size);
+    return JSON.parse(body.toString());
   } catch {
     throw new RpcError(-32700, "Parse error");
   }
@@ -1549,7 +1583,7 @@ function sse(rec, id, res) {
     "A2A-Version": "1.0"
   });
   let slow, closed = false;
-  const timer = setInterval(() => write(": keepalive\n\n"), 15e3).unref();
+  const timer = setInterval(() => send(": keepalive\n\n"), 15e3).unref();
   function drain() {
     clearTimeout(slow);
     slow = void 0;
@@ -1566,11 +1600,14 @@ function sse(rec, id, res) {
     cleanup();
     res.destroy();
   }
-  function write(data) {
+  function send(data) {
     if (closed || res.destroyed || res.writableEnded) return cleanup();
     if (res.writableLength > 512 * 1024) return disconnect();
+    const chunk = typeof data === "string" ? data : `data: ${JSON.stringify(result2(id, data))}
+
+`;
     try {
-      if (!res.write(data) && !slow) {
+      if (!res.write(chunk) && !slow) {
         slow = setTimeout(disconnect, 1e4).unref();
         res.once("drain", drain);
       }
@@ -1578,9 +1615,6 @@ function sse(rec, id, res) {
       disconnect();
     }
   }
-  const send = (data) => write(`data: ${JSON.stringify(result2(id, data))}
-
-`);
   function notify({ id: taskId, contextId, status: status2, artifacts, metadata }) {
     for (const artifact of artifacts ?? [])
       send({ artifactUpdate: { taskId, contextId, artifact, lastChunk: true } });
@@ -1602,11 +1636,14 @@ function list(tasks, p) {
   const size = p.pageSize ?? 50;
   validate(Number.isInteger(size) && size > 0 && size <= 100);
   const after = p.statusTimestampAfter;
-  if (after !== void 0)
+  let since = 0;
+  if (after !== void 0) {
     validate(
-      typeof after === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(after) && Number.isFinite(Date.parse(after))
+      typeof after === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(after)
     );
-  const since = after === void 0 ? 0 : Date.parse(after);
+    since = Date.parse(after);
+    validate(Number.isFinite(since));
+  }
   const filter = JSON.stringify([p.contextId, p.status, after, p.includeArtifacts]);
   let cursor;
   if (p.pageToken !== void 0 && p.pageToken !== "") {
@@ -1621,24 +1658,27 @@ function list(tasks, p) {
     validate(Number.isSafeInteger(decoded.time));
     cursor = decoded;
   }
-  const matches = [...tasks.records.values()].filter(
-    ({ task }) => (!p.contextId || task.contextId === p.contextId) && (!p.status || task.status.state === p.status) && Date.parse(task.status.timestamp) >= since
-  ).sort(
-    (a, b) => Date.parse(b.task.status.timestamp) - Date.parse(a.task.status.timestamp) || b.order - a.order
-  );
-  const remaining = cursor ? matches.filter((rec) => {
-    const time = Date.parse(rec.task.status.timestamp);
-    return time < cursor.time || time === cursor.time && rec.order < cursor.order;
-  }) : matches;
+  let totalSize = 0;
+  const remaining = [];
+  for (const { task, order } of tasks.records.values()) {
+    if (p.contextId && task.contextId !== p.contextId) continue;
+    if (p.status && task.status.state !== p.status) continue;
+    const time = Date.parse(task.status.timestamp);
+    if (!Number.isFinite(time) || time < since) continue;
+    totalSize++;
+    if (cursor && (time > cursor.time || time === cursor.time && order >= cursor.order)) continue;
+    remaining.push({ task, time, order });
+  }
+  remaining.sort((a, b) => b.time - a.time || b.order - a.order);
   const page = remaining.slice(0, size).map(({ task: { artifacts, ...rest } }) => p.includeArtifacts ? { ...rest, artifacts } : rest);
   return {
     tasks: page,
-    totalSize: matches.length,
+    totalSize,
     pageSize: size,
     nextPageToken: remaining.length > size ? Buffer.from(
       JSON.stringify({
         filter,
-        time: Date.parse(remaining[size - 1].task.status.timestamp),
+        time: remaining[size - 1].time,
         order: remaining[size - 1].order
       })
     ).toString("base64url") : ""

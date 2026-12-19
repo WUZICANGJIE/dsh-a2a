@@ -112,7 +112,9 @@ export function secretPatterns(secrets) {
   return [...patterns].sort((a, b) => b.length - a.length)
 }
 export function assertPublic(values, secrets) {
-  const patterns = secretPatterns(secrets)
+  assertNoSecretPatterns(values, secretPatterns(secrets))
+}
+export function assertNoSecretPatterns(values, patterns) {
   for (const value of values) {
     if (typeof value === 'string' && patterns.some(p => value.includes(p)))
       throw new PublicError('A public field contains a credential', 'secretConflict')
