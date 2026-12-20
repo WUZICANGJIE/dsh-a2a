@@ -15,4 +15,4 @@ dsh plugin --profile web add @wuzicangjie/dsh-a2a
 
 配置在 `~/.dsh/profiles/<profile>/dsh-a2a.json`，插件的 `dsh-a2a.json` 不保存明文令牌。令牌交由 DSH 凭据服务管理，默认本地后端为权限 `0600` 的明文 YAML 文件，并非加密密钥环。若需令牌完全不落盘，请留空令牌框，使用编辑页显示的环境变量注入；不同 Profile 使用不同引用。已保存的长引用可继续使用，更新或清除令牌、更换出站地址时会轮换。旧版未隔离的令牌不自动继承，请重新配置。入站会话日志由 DSH 持久化，同一 Profile、工作区和 `contextId` 可跨重启恢复；任务元数据和出站续聊映射仅保留在内存中。模型因 `max-tokens` 停止时，任务返回 `metadata.truncated: true`。仅支持 v1.0 文本，不转换旧版协议。
 
-开发：Node.js 22+，`npm ci --ignore-scripts`、`npm test`。修改源码后运行 `npm run build`。代码由 AI 编写，未经完整安全审计。[MIT](LICENSE)。
+开发：Node.js 22+，`npm ci --ignore-scripts`、`npm test`。修改源码后运行 `npm run build`。代码由 AI 编写，未经完整安全审计。自 0.2.0 起采用 [MITNC-1.0（MIT + NO CLAUDE）](LICENSE)。
