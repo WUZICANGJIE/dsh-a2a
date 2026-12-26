@@ -32,6 +32,7 @@ async function harness(t) {
   })
   const effects = [],
     slots = new Map(),
+    injections = [],
     calls = []
   plugin.apply({
     effect: fn => effects.push(fn()),
@@ -44,15 +45,16 @@ async function harness(t) {
       bind: () => key => dictionaries[language][key],
     },
     slots: {
-      inject: (_, fn) => fn(),
-      register: ({ name }, component) => {
-        slots.set(name, component)
+      inject: (name, fn) => {
+        injections.push(name)
+        return fn()
+      },
+      register: ({ name, key }, component) => {
+        slots.set(name, { key, component })
         return () => slots.delete(name)
       },
     },
   })
-  assert.deepEqual([...slots.keys()].sort(), ['settings.section', 'settings.section.icon'])
-  assert.deepEqual(Object.keys(dictionaries.en).sort(), Object.keys(dictionaries.zh).sort())
   t.after(() => {
     effects.reverse().forEach(fn => fn())
     assert.equal(slots.size, 0)
@@ -61,16 +63,44 @@ async function harness(t) {
     delete globalThis.document
     delete globalThis.window
   })
-  async function mount(locale) {
+  const manifest = JSON.parse(await readFile('package.json', 'utf8'))
+  assert.deepEqual(injections, ['plugins.bundle.config'])
+  assert.deepEqual([...slots.keys()], ['plugins.bundle.config'])
+  const config = slots.get('plugins.bundle.config')
+  assert.equal(config.key, manifest.name)
+  assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-plugin-manager'))
+  assert.ok(!manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'))
+  assert.deepEqual(Object.keys(dictionaries.en).sort(), Object.keys(dictionaries.zh).sort())
+  async function mount(locale, view = 'page') {
     language = locale
     const root = createRoot(document.querySelector('main'))
-    await act(async () => root.render(React.createElement(slots.get('settings.section'))))
+    await act(async () => root.render(React.createElement(config.component, { view })))
     return root
   }
   return { window, mount, calls }
 }
 
-test('packed settings module: both languages, write-only token, preview, no sidebar', async t => {
+test('bundle config only mounts and loads on the plugin detail page', async t => {
+  const { window, mount, calls } = await harness(t)
+  window.fetch = async (url, options) => {
+    calls.push(options.signal)
+    return new Promise(() => {})
+  }
+  for (const view of ['summary', 'unknown']) {
+    const root = await mount('en', view)
+    assert.equal(document.querySelector('main').childElementCount, 0)
+    assert.equal(calls.length, 0)
+    await act(async () => root.unmount())
+  }
+  const root = await mount('en')
+  assert.match(document.body.textContent, /Outbound connections/)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].aborted, false)
+  await act(async () => root.unmount())
+  assert.equal(calls[0].aborted, true)
+})
+
+test('packed bundle settings: both languages, write-only token and preview', async t => {
   const { window, mount, calls } = await harness(t)
   const agent = {
     id: '1',

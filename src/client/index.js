@@ -57,23 +57,6 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const { useState, useEffect, useRef } = React
-    function Icon() {
-      return (
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M3 7h18l-4-4m4 4-4 4M21 17H3l4 4m-4-4 4-4" />
-        </svg>
-      )
-    }
     function CopyValue({ label, value, t }) {
       const [feedback, setFeedback] = useState('')
       const code = useRef(null)
@@ -304,7 +287,7 @@ window.__ModuleLoader__.load({
     function Details({ peer, result, t, close }) {
       const ref = useRef(null)
       React.useLayoutEffect(() => {
-        // The native top layer avoids the settings pane's containment and scroll clipping.
+        // The native top layer avoids clipping inside the plugin detail page.
         const dialog = ref.current
         dialog.showModal()
         const escape = event => {
@@ -589,18 +572,16 @@ window.__ModuleLoader__.load({
           document.head.append(style)
           return () => style.remove()
         }, 'dsh-a2a: styles')
-        for (const [name, component] of [
-          ['settings.section', () => <Settings t={t} locale={ctx.locale} />],
-          ['settings.section.icon', Icon],
-        ]) {
-          ctx.effect(
-            () =>
-              ctx.slots.inject(name, () =>
-                ctx.slots.register({ name, id: 'dsh-a2a', order: 80, label: () => t('section') }, component),
+        const name = 'plugins.bundle.config'
+        ctx.effect(
+          () =>
+            ctx.slots.inject(name, () =>
+              ctx.slots.register({ name, key: id }, ({ view }) =>
+                view === 'page' ? <Settings t={t} locale={ctx.locale} /> : null,
               ),
-            `dsh-a2a: ${name}`,
-          )
-        }
+            ),
+          `dsh-a2a: ${name}`,
+        )
       },
     }
   },

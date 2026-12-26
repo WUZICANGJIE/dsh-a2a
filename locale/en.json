@@ -4,7 +4,6 @@
     "description": "Connect agents over A2A v1.0."
   },
   "ui": {
-    "section": "A2A",
     "outbound": "Outbound connections",
     "inbound": "Inbound connections",
     "add": "Add connection",

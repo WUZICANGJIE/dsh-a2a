@@ -4,7 +4,6 @@
     "description": "通过 A2A v1.0 连接智能体。"
   },
   "ui": {
-    "section": "A2A",
     "outbound": "出站连接",
     "inbound": "入站连接",
     "add": "添加连接",

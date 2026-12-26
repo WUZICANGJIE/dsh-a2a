@@ -18,7 +18,7 @@ Restart DSH and reload the page.
 
 ## Get started
 
-1. From the account menu, open **Settings → A2A → Outbound connections**. Click **Add connection** and enter the name, URL and token. Sending a token to a non-loopback address requires HTTPS.
+1. Open **Plugins → A2A → Settings**. Under **Outbound connections**, click **Add connection** and enter the name, URL and token. Sending a token to a non-loopback address requires HTTPS.
 2. Save and click **Test connection**. Click the result to see advertised skills. A successful test means the Agent Card is readable, not that you can submit tasks.
 3. Try asking: “List the available A2A agents without sending a task.” Then name the agent and describe the task you want to send.
 

@@ -4,17 +4,19 @@
   --accent: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #3968d9));
   --on-accent: var(--dsw-alias-label-primary-foreground, white);
   container-type: inline-size;
+  width: 100%;
   color: var(--dsw-alias-label-primary, inherit);
   font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .wc-a2a, .wc-a2a section, .wc-a2a fieldset, .wc-a2a label { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.wc-a2a section { border: 1px solid var(--line); border-radius: 14px; padding: 16px; gap: 6px; }
-.wc-a2a h3 { font-size: 16px; margin: 0; font-weight: 600; }
+.wc-a2a section { border: 1px solid var(--line); border-radius: var(--dsw-radius-md, 12px); padding: 16px; gap: 6px; }
+.wc-a2a h3 { font-size: 14px; line-height: 20px; margin: 0; font-weight: 500; }
+.wc-a2a > h3 { margin-top: 12px; }
+.wc-a2a .a2a-drawer h3 { font-size: 16px; line-height: 1.5; font-weight: 600; }
 .wc-a2a .a2a-row, .wc-a2a .a2a-actions, .wc-a2a .a2a-toggle { display: flex; flex-flow: row wrap; gap: 8px; align-items: center; }
-.wc-a2a .a2a-row { justify-content: space-between; margin-top: 8px; }
-.wc-a2a section .a2a-row { margin: 0; }
+.wc-a2a .a2a-row { justify-content: space-between; }
 .wc-a2a .a2a-actions { justify-content: flex-end; margin-top: 6px; }
 .wc-a2a fieldset { border: 0; padding: 8px 0 0; margin: 0; }
 .wc-a2a label { gap: 4px; font-size: 13px; }

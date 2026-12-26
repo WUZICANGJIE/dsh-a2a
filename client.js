@@ -7,7 +7,6 @@
       description: "Connect agents over A2A v1.0."
     },
     ui: {
-      section: "A2A",
       outbound: "Outbound connections",
       inbound: "Inbound connections",
       add: "Add connection",
@@ -105,7 +104,6 @@
       description: "\u901A\u8FC7 A2A v1.0 \u8FDE\u63A5\u667A\u80FD\u4F53\u3002"
     },
     ui: {
-      section: "A2A",
       outbound: "\u51FA\u7AD9\u8FDE\u63A5",
       inbound: "\u5165\u7AD9\u8FDE\u63A5",
       add: "\u6DFB\u52A0\u8FDE\u63A5",
@@ -203,17 +201,19 @@
   --accent: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #3968d9));
   --on-accent: var(--dsw-alias-label-primary-foreground, white);
   container-type: inline-size;
+  width: 100%;
   color: var(--dsw-alias-label-primary, inherit);
   font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .wc-a2a, .wc-a2a section, .wc-a2a fieldset, .wc-a2a label { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.wc-a2a section { border: 1px solid var(--line); border-radius: 14px; padding: 16px; gap: 6px; }
-.wc-a2a h3 { font-size: 16px; margin: 0; font-weight: 600; }
+.wc-a2a section { border: 1px solid var(--line); border-radius: var(--dsw-radius-md, 12px); padding: 16px; gap: 6px; }
+.wc-a2a h3 { font-size: 14px; line-height: 20px; margin: 0; font-weight: 500; }
+.wc-a2a > h3 { margin-top: 12px; }
+.wc-a2a .a2a-drawer h3 { font-size: 16px; line-height: 1.5; font-weight: 600; }
 .wc-a2a .a2a-row, .wc-a2a .a2a-actions, .wc-a2a .a2a-toggle { display: flex; flex-flow: row wrap; gap: 8px; align-items: center; }
-.wc-a2a .a2a-row { justify-content: space-between; margin-top: 8px; }
-.wc-a2a section .a2a-row { margin: 0; }
+.wc-a2a .a2a-row { justify-content: space-between; }
 .wc-a2a .a2a-actions { justify-content: flex-end; margin-top: 6px; }
 .wc-a2a fieldset { border: 0; padding: 8px 0 0; margin: 0; }
 .wc-a2a label { gap: 4px; font-size: 13px; }
@@ -420,23 +420,6 @@
     factory(require2) {
       const React = require2("react");
       const { useState, useEffect, useRef } = React;
-      function Icon() {
-        return /* @__PURE__ */ React.createElement(
-          "svg",
-          {
-            width: "18",
-            height: "18",
-            viewBox: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            strokeWidth: "1.7",
-            strokeLinecap: "round",
-            strokeLinejoin: "round",
-            "aria-hidden": "true"
-          },
-          /* @__PURE__ */ React.createElement("path", { d: "M3 7h18l-4-4m4 4-4 4M21 17H3l4 4m-4-4 4-4" })
-        );
-      }
       function CopyValue({ label, value, t }) {
         const [feedback, setFeedback] = useState("");
         const code = useRef(null);
@@ -718,18 +701,17 @@
             document.head.append(style);
             return () => style.remove();
           }, "dsh-a2a: styles");
-          for (const [name, component] of [
-            ["settings.section", () => /* @__PURE__ */ React.createElement(Settings, { t, locale: ctx.locale })],
-            ["settings.section.icon", Icon]
-          ]) {
-            ctx.effect(
-              () => ctx.slots.inject(
-                name,
-                () => ctx.slots.register({ name, id: "dsh-a2a", order: 80, label: () => t("section") }, component)
-              ),
-              `dsh-a2a: ${name}`
-            );
-          }
+          const name = "plugins.bundle.config";
+          ctx.effect(
+            () => ctx.slots.inject(
+              name,
+              () => ctx.slots.register(
+                { name, key: id },
+                ({ view }) => view === "page" ? /* @__PURE__ */ React.createElement(Settings, { t, locale: ctx.locale }) : null
+              )
+            ),
+            `dsh-a2a: ${name}`
+          );
         }
       };
     }
