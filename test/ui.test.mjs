@@ -3,7 +3,52 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
+import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
+
+// Host contracts used by the packed client. In particular, Button defaults to
+// type=button, and a modal's footer is outside the settings form.
+const h = React.createElement
+const primitives = {
+  Button: React.forwardRef(({ variant, size, icon, children, ...props }, ref) =>
+    h('button', { type: 'button', ref, 'data-variant': variant, 'data-size': size, ...props }, icon, children),
+  ),
+  Input: React.forwardRef(({ className, ...props }, ref) =>
+    h('span', { className, 'data-input': true }, h('input', { ref, ...props })),
+  ),
+  Checkbox: ({ label, checked, disabled, onChange }) =>
+    h('label', null, h('input', {
+      type: 'checkbox', checked, disabled, onChange: event => onChange(event.target.checked),
+    }), label),
+  Tag: ({ tone, className, children }) => h('span', { 'data-tone': tone, className }, children),
+  Tooltip: ({ label, children }) => React.cloneElement(children, { 'data-tooltip': label }),
+  async writeClipboard(value) {
+    try {
+      await window.navigator.clipboard.writeText(value)
+      return true
+    } catch {
+      return false
+    }
+  },
+  IconCheckOutlineRegular: () => h('svg'),
+  IconChevronDownOutlineRegular: ({ size, className }) =>
+    h('svg', { width: size, height: size, className, 'aria-hidden': true, 'data-icon': 'dsw-icon-chevron-down-outline-regular' }),
+  IconChevronRightOutlineRegular: () => h('svg'),
+  IconCloseOutlineRegular: () => h('svg'),
+  IconCopyOutlineRegular: () => h('svg'),
+  IconEditOutlineRegular: () => h('svg'),
+  IconLinkOutlineRegular: () => h('svg'),
+  IconPlusOutlineRegular: () => h('svg'),
+  IconRefreshOutlineRegular: () => h('svg'),
+  IconSaveOutlineRegular: () => h('svg'),
+  IconTrashOutlineRegular: () => h('svg'),
+  Modal: ({ open, title, closeLabel, onClose, footer, children }) =>
+    open && createPortal(
+      h('div', { role: 'dialog', 'aria-modal': true, 'aria-label': title },
+        title, h('button', { 'aria-label': closeLabel, onClick: onClose }), children, footer),
+      document.body,
+    ),
+}
 
 async function harness(t) {
   const dom = new JSDOM('<main></main>', { url: 'http://localhost/', runScripts: 'outside-only' })
@@ -27,17 +72,23 @@ async function harness(t) {
   window.eval(await readFile('client.js', 'utf8'))
   assert.equal(module.id, '@wuzicangjie/dsh-a2a')
   const plugin = module.factory(name => {
+    if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives
     assert.equal(name, 'react')
     return React
   })
   const effects = [],
     slots = new Map(),
+    subscribers = new Set(),
     injections = [],
     calls = []
   plugin.apply({
     effect: fn => effects.push(fn()),
     locale: {
       getSnapshot: () => ({ active: language }),
+      subscribe: fn => {
+        subscribers.add(fn)
+        return () => subscribers.delete(fn)
+      },
       register: (_, dict) => {
         dictionaries = dict
         return () => {}
@@ -77,7 +128,11 @@ async function harness(t) {
     await act(async () => root.render(React.createElement(config.component, { view })))
     return root
   }
-  return { window, mount, calls }
+  const setLanguage = locale => act(async () => {
+    language = locale
+    subscribers.forEach(fn => fn())
+  })
+  return { window, mount, calls, setLanguage }
 }
 
 test('bundle config only mounts and loads on the plugin detail page', async t => {
@@ -154,7 +209,7 @@ test('packed bundle settings: both languages, write-only token and preview', asy
     await act(async () => button(zh ? '测试连接' : 'Test connection').click())
     assert.equal(Boolean(document.querySelector('dialog')), false, 'drawer should be closed')
     const badge = document.querySelector('button.a2a-badge')
-    assert.match(badge.title, zh ? /查看技能/ : /View skills/)
+    assert.match(badge.dataset.tooltip, zh ? /查看技能/ : /View skills/)
     await act(async () => badge.click())
     assert.match(document.body.textContent, /Review/)
     assert.match(document.body.textContent, zh ? /流式传输/ : /Streaming/)
@@ -187,8 +242,8 @@ test('packed bundle settings: both languages, write-only token and preview', asy
     })
     assert.match(document.body.textContent, zh ? /本机工具/ : /local tools/)
     document.querySelector('textarea').value = 'Summarize\nReview'
-    const toggle = document.querySelector('input[name=enabled]')
-    toggle.click()
+    const toggle = document.querySelector('form input[type=checkbox]')
+    await act(async () => toggle.click())
     document.querySelector('input[type=password]').value = 'local-key'
     await act(async () => button(zh ? '保存' : 'Save').click())
     assert.equal(calls.at(-1).action, 'server')
@@ -230,10 +285,9 @@ test('packed bundle settings: both languages, write-only token and preview', asy
 })
 
 async function panel(t, language = 'en') {
-  const { window, mount, calls } = await harness(t)
+  const { window, mount, calls, setLanguage } = await harness(t)
   const copied = []
   window.navigator.clipboard = { writeText: async value => copied.push(value) }
-  window.confirm = () => true
   const data = {
     server: {
       name: 'Local',
@@ -275,11 +329,112 @@ async function panel(t, language = 'en') {
     return { ok: true, json: async () => structuredClone(result) }
   }
   const root = await mount(language)
-  return { data, calls, copied, state, root }
+  return { data, calls, copied, state, root, setLanguage }
 }
 const buttons = text => [...document.querySelectorAll('button')].filter(b => b.textContent === text)
 const click = (text, index = 0) => act(async () => buttons(text).at(index).click())
 const field = name => document.querySelector(`[name="${name}"]`)
+
+test('permissions stays a required native select beneath a decorative DSH chevron', async t => {
+  const { root, calls, setLanguage } = await panel(t)
+  await click('Edit', -1)
+  const select = document.querySelector('select')
+  assert.ok(select.required && select.checkValidity())
+  const arrow = select.labels[0].querySelector('[data-icon="dsw-icon-chevron-down-outline-regular"]')
+  assert.ok(arrow, 'expected the official dropdown arrow')
+  assert.equal(arrow.getAttribute('width'), '16')
+  assert.equal(arrow.getAttribute('aria-hidden'), 'true')
+  assert.equal(window.getComputedStyle(arrow).pointerEvents, 'none')
+  assert.equal(window.getComputedStyle(select).appearance, 'none')
+  select.focus()
+  await act(async () => {
+    select.value = 'full'
+    select.dispatchEvent(new window.Event('change', { bubbles: true }))
+  })
+  await setLanguage('zh')
+  assert.ok(document.activeElement === select)
+  assert.equal(select.value, 'full')
+  assert.ok(document.querySelector('.a2a-warning'))
+  assert.deepEqual(calls.map(call => call.action), ['get'])
+  await act(async () => root.unmount())
+})
+
+test('settings align paired actions and field frames across a live language change', async t => {
+  const { root, setLanguage, calls } = await panel(t)
+  const settings = document.querySelector('.wc-a2a')
+  const style = element => window.getComputedStyle(element)
+  await click('Add connection')
+  field('name').value = 'draft'
+  for (const [language, slot] of [['en', '144px'], ['zh', '104px']]) {
+    await setLanguage(language)
+    assert.equal(style(settings).getPropertyValue('--a2a-action-width'), slot)
+    for (const row of settings.querySelectorAll('.a2a-actions')) {
+      assert.equal(style(row).gap, '12px')
+      for (const button of row.querySelectorAll('button')) {
+        assert.equal(style(button).height, '34px')
+        assert.equal(style(button).width, 'var(--a2a-action-width)')
+        if (button.dataset.variant === 'outline') assert.equal(style(button).boxShadow, 'none')
+      }
+    }
+    for (const name of ['name', 'timeout', 'url', 'token']) {
+      const frame = field(name).parentElement
+      assert.equal(style(frame).height, '34px')
+      assert.equal(style(frame.closest('.a2a-field, .a2a-token')).gap, '6px')
+    }
+    assert.equal(field('name').value, 'draft')
+  }
+  assert.deepEqual(calls.map(call => call.action), ['get'])
+  await act(async () => root.unmount())
+})
+
+test('DSH controls keep drafts through collapsed validation, cancel discards and submit saves once', async t => {
+  const { root, calls } = await panel(t)
+  await click('Edit')
+  assert.ok(field('name').closest('[data-input]'))
+  assert.equal(buttons('Save')[0].type, 'submit')
+  assert.equal(buttons('Cancel')[0].type, 'button')
+  const enabled = () => document.querySelector('form input[type=checkbox]')
+  assert.equal(enabled().checked, true)
+  await act(async () => enabled().click())
+  field('name').value = 'discard'
+  await click('Clear')
+  await click('Cancel')
+  assert.equal(calls.length, 1)
+  await click('Edit')
+  assert.equal(enabled().checked, true)
+  assert.equal(field('name').value, 'one')
+  assert.ok(buttons('Clear').length)
+  await act(async () => enabled().click())
+  await click('Save')
+  assert.equal(calls.length, 2)
+  assert.equal(calls.at(-1).value.enabled, false)
+  assert.equal(calls.at(-1).clearToken, false)
+  await click('Edit', -1)
+  const advanced = field('timeout').closest('details')
+  advanced.open = true
+  field('timeout').value = '0'
+  field('provider').value = 'provider-a'
+  field('workspace').value = '/demo'
+  field('model').value = 'demo-model'
+  field('skills').value = 'Read\n Write '
+  field('publicUrl').value = 'https://host.test'
+  advanced.open = false
+  await click('Save')
+  assert.equal(advanced.open, true)
+  assert.equal(calls.length, 2)
+  field('timeout').value = '45'
+  advanced.open = false
+  await act(async () => enabled().click())
+  assert.equal(advanced.open, false)
+  await click('Save')
+  assert.equal(calls.length, 3)
+  assert.deepEqual(calls.at(-1).value, {
+    name: 'Local', description: '', enabled: true, timeoutSeconds: 45, mode: 'safe',
+    provider: 'provider-a', workspace: '/demo', model: 'demo-model',
+    skills: ['Read', 'Write'], publicUrl: 'https://host.test',
+  })
+  await act(async () => root.unmount())
+})
 
 test('form errors stay by Save, credentials are exclusive, env ref is collapsed and copyable', async t => {
   const { root, data, state, copied, calls } = await panel(t)
@@ -351,7 +506,9 @@ test('inbound badge, advanced fields, inline errors, warning and copied endpoint
   assert.equal(advanced.querySelector('summary').textContent, '高级设置')
   for (const key of ['workspace', 'provider', 'model', 'publicUrl', 'skills'])
     assert.ok(advanced.contains(field(key)))
-  for (const key of ['enabled', 'token', 'name', 'description'])
+  const toggle = document.querySelector('form input[type=checkbox]')
+  assert.ok(toggle && !advanced.contains(toggle))
+  for (const key of ['token', 'name', 'description'])
     assert.equal(advanced.contains(field(key)), false)
   state.error = 'dirError'
   await click('保存')
@@ -378,6 +535,56 @@ test('inbound badge, advanced fields, inline errors, warning and copied endpoint
   await act(async () => root.unmount())
 })
 
+test('a background action cannot retarget an open confirmation, even when the locale changes', async t => {
+  const { root, calls, setLanguage } = await panel(t)
+  await click('Delete', 1)
+  const modal = () => document.querySelector('[role=dialog][aria-modal=true]')
+  await click('Delete', 0)
+  await setLanguage('zh')
+  assert.match(modal().getAttribute('aria-label'), /删除此连接/)
+  assert.match(modal().textContent, /two.*https:\/\/two.test/)
+  await act(async () => modal().querySelector('[aria-label="关闭"]').click())
+  assert.ok(!modal())
+  assert.equal(calls.length, 1)
+  await click('编辑')
+  field('name').value = 'draft'
+  await act(async () => document.querySelector('input[type=checkbox]').click())
+  await setLanguage('en')
+  assert.equal(field('name').value, 'draft')
+  await click('Save')
+  assert.equal(calls.at(-1).value.name, 'draft')
+  assert.equal(calls.at(-1).value.enabled, false)
+  await act(async () => root.unmount())
+})
+
+test('delete requires a fresh confirmation of the named connection, never a refreshed row', async t => {
+  const { root, data, calls } = await panel(t)
+  const modal = () => document.querySelector('[role=dialog][aria-modal=true]')
+  await click('Delete', 1)
+  assert.deepEqual(calls.map(c => c.action), ['get'])
+  assert.match(modal().textContent, /Delete this connection and its saved token/)
+  assert.match(modal().textContent, /two.*https:\/\/two.test/)
+  assert.equal(modal().querySelector('[data-modal-autofocus]').textContent, 'Cancel')
+  await click('Cancel')
+  assert.ok(!modal())
+  assert.equal(calls.length, 1)
+  await click('Delete', 1)
+  const stale = modal().querySelector('.a2a-danger')
+  data.agents.reverse()
+  data.agents[0].url = 'https://replacement.test'
+  await click('Refresh')
+  assert.ok(!modal())
+  await act(async () => stale.click())
+  assert.deepEqual(calls.map(c => c.action), ['get', 'get'])
+  await click('Delete')
+  assert.match(modal().textContent, /two.*replacement.test/)
+  await act(async () => modal().querySelector('.a2a-danger').click())
+  assert.ok(!modal())
+  assert.deepEqual(calls.slice(2), [{ action: 'delete', value: { id: 'two' } }])
+  assert.equal(document.querySelector('section strong').textContent, 'one')
+  await act(async () => root.unmount())
+})
+
 test('save and delete invalidate only the edited peer; no testing unsaved changes', async t => {
   const { root, calls } = await panel(t)
   async function checkPeer(index, id, cached = false) {
@@ -401,9 +608,37 @@ test('save and delete invalidate only the edited peer; no testing unsaved change
   await checkPeer(1, 'two', true)
   await checkPeer(0, 'one')
   await click('Delete', 1)
+  await act(async () => document.querySelector('[role=dialog] .a2a-danger').click())
   await checkPeer(0, 'one', true)
   assert.equal(document.querySelectorAll('button.a2a-badge').length, 1)
   assert.equal(calls.filter(c => c.action === 'test').length, 3)
+  await act(async () => root.unmount())
+})
+
+test('DSH toolbar, status tags and drawer actions preserve tooltip and clipboard feedback', async t => {
+  const { root, data, calls } = await panel(t)
+  const refresh = buttons('Refresh')[0]
+  assert.equal(refresh.dataset.tooltip, 'Refresh all connections')
+  assert.equal(refresh.dataset.size, 'sm')
+  assert.ok(refresh.querySelector('svg'))
+  assert.equal(buttons('Add connection')[0].dataset.variant, 'primary')
+  assert.equal(document.querySelector('section .a2a-badge').dataset.tone, 'success')
+  await click('Test connection')
+  const status = buttons('Online · 50 skills')[0]
+  assert.equal(status.getAttribute('aria-haspopup'), 'dialog')
+  assert.ok(status.querySelector('svg'))
+  await click('Online · 50 skills')
+  assert.equal(document.querySelectorAll('.a2a-skills [data-tone]').length, 50)
+  assert.equal(buttons('Close')[0].dataset.size, 'sm')
+  await click('Close')
+  data.server.enabled = data.online = true
+  await click('Refresh')
+  window.navigator.clipboard.writeText = async () => { throw Error('denied') }
+  await click('Copy')
+  assert.equal(buttons('Copied').length, 0)
+  assert.match(document.querySelector('[role=alert]').textContent, /manually/)
+  assert.equal(window.getSelection().toString(), data.server.cardUrl)
+  assert.equal(calls.length, 3)
   await act(async () => root.unmount())
 })
 
@@ -445,7 +680,7 @@ test('tests update only the badge; cached success and failure open on demand wit
   await click('Test connection')
   assert.equal(Boolean(document.querySelector('dialog')), false, 'drawer should be closed')
   assert.doesNotMatch(document.body.textContent, /mcp-|result-one|Streaming/)
-  assert.match(buttons('Online · 50 skills')[0].title, /View skills/)
+  assert.match(buttons('Online · 50 skills')[0].dataset.tooltip, /View skills/)
   await click('Online · 50 skills')
   assert.equal(calls.length, 2)
   const dialog = document.querySelector('dialog[open]')
@@ -470,7 +705,7 @@ test('tests update only the badge; cached success and failure open on demand wit
   await click('Test connection', 1)
   assert.equal(Boolean(document.querySelector('dialog')), false, 'drawer should be closed')
   assert.equal(document.querySelector('[role=alert]'), null)
-  assert.match(buttons('Connection failed')[0].title, /View.*HTTP 503/)
+  assert.match(buttons('Connection failed')[0].dataset.tooltip, /View.*HTTP 503/)
   await click('Connection failed')
   assert.equal(calls.length, 3)
   assert.match(document.querySelector('dialog [role=alert]').textContent, /HTTP 503/)
@@ -527,7 +762,7 @@ test('inbound clear and undo are local until save; typing a replacement cancels 
   await click('编辑', -1)
   assert.equal(Boolean(field('clearToken')), false, 'no clear checkbox')
   const password = field('token')
-  assert.ok(password.parentElement.contains(buttons('清除')[0]))
+  assert.ok(password.closest('.a2a-token-row').contains(buttons('清除')[0]))
   await click('清除')
   assert.match(password.placeholder, /保存.*清除/)
   await click('撤销')

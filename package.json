@@ -1,6 +1,6 @@
 {
   "name": "@wuzicangjie/dsh-a2a",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "description": "A2A v1.0 for DeepSeek Harness: named peers and an optional authenticated agent.",
   "exports": {
@@ -28,6 +28,7 @@
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-plugin-manager"
       ]

@@ -56,10 +56,24 @@ window.__ModuleLoader__.load({
   id,
   factory(require) {
     const React = require('react')
+    const {
+      Button, Checkbox, Input, Modal, Tag, Tooltip, writeClipboard,
+      IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
+      IconCopyOutlineRegular, IconEditOutlineRegular, IconLinkOutlineRegular, IconPlusOutlineRegular,
+      IconRefreshOutlineRegular, IconSaveOutlineRegular, IconTrashOutlineRegular,
+    } = require('@deepseek-ai/dsh-client-ui-primitives')
+    const actionIcons = {
+      refresh: IconRefreshOutlineRegular,
+      add: IconPlusOutlineRegular,
+      edit: IconEditOutlineRegular,
+      test: IconLinkOutlineRegular,
+      remove: IconTrashOutlineRegular,
+    }
     const { useState, useEffect, useRef } = React
     function CopyValue({ label, value, t }) {
       const [feedback, setFeedback] = useState('')
       const code = useRef(null)
+      const copyLabel = t(feedback === 'copied' ? 'copied' : 'copy')
       useEffect(() => {
         if (!feedback) return
         const timer = setTimeout(() => setFeedback(''), 1800)
@@ -67,8 +81,9 @@ window.__ModuleLoader__.load({
       }, [feedback])
       async function copy() {
         try {
-          if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value)
-          else {
+          if (navigator.clipboard?.writeText) {
+            if (!(await writeClipboard(value))) throw new Error()
+          } else {
             // HTTP LAN origins may not expose the async Clipboard API.
             const selection = window.getSelection()
             selection.selectAllChildren(code.current)
@@ -77,6 +92,7 @@ window.__ModuleLoader__.load({
           }
           setFeedback('copied')
         } catch {
+          if (code.current) window.getSelection()?.selectAllChildren(code.current)
           setFeedback('copyFailed')
         }
       }
@@ -90,9 +106,18 @@ window.__ModuleLoader__.load({
           >
             {value}
           </code>
-          <button type="button" onClick={copy} aria-label={`${t('copy')} · ${t(label)}`} aria-live="polite">
-            {t(feedback === 'copied' ? 'copied' : 'copy')}
-          </button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="a2a-outline"
+            icon={feedback === 'copied' ? <IconCheckOutlineRegular /> : <IconCopyOutlineRegular />}
+            onClick={copy}
+            aria-label={`${copyLabel} · ${t(label)}`}
+            aria-live="polite"
+          >
+            {copyLabel}
+          </Button>
           {feedback === 'copyFailed' && (
             <span role="alert" className="a2a-alert">
               {t(feedback)}
@@ -103,6 +128,7 @@ window.__ModuleLoader__.load({
     }
     function Editor({ entry, inbound = false, t, onSave, onCancel, busy, error }) {
       const [mode, setMode] = useState(knownMode(entry.mode) ? entry.mode : '')
+      const [enabled, setEnabled] = useState(Boolean(entry.enabled))
       const [clear, setClear] = useState(false)
       const password = useRef(null)
       const tokenId = React.useId()
@@ -122,9 +148,9 @@ window.__ModuleLoader__.load({
         actions.current?.scrollIntoView?.({ block: 'nearest' })
       }, [error])
       const field = (key, props = {}) => (
-        <label>
+        <label className="a2a-field">
           {t(key)}
-          <input name={key} defaultValue={entry[key] ?? ''} {...props} />
+          <Input className="a2a-input" name={key} defaultValue={entry[key] ?? ''} {...props} />
         </label>
       )
       const timeout = field('timeout', {
@@ -142,7 +168,7 @@ window.__ModuleLoader__.load({
         const value = {
           id: entry.id,
           name: form.get('name'),
-          enabled: form.has('enabled'),
+          enabled,
           timeoutSeconds: Number(form.get('timeout')),
         }
         if (inbound) {
@@ -168,23 +194,28 @@ window.__ModuleLoader__.load({
       return (
         <form onSubmit={submit} autoComplete="off">
           <fieldset disabled={busy}>
-            <label className="a2a-toggle">
-              <input name="enabled" type="checkbox" defaultChecked={entry.enabled} />
-              {t(inbound ? 'turnOn' : 'enabled')}
-            </label>
+            <Checkbox
+              label={t(inbound ? 'turnOn' : 'enabled')}
+              checked={enabled}
+              onChange={setEnabled}
+              disabled={busy}
+            />
             {inbound ? (
               <>
-                <label>
+                <label className="a2a-field">
                   {t('mode')}
-                  <select required value={mode} onChange={e => setMode(e.target.value)}>
-                    {!knownMode(mode) && (
-                      <option disabled value="">
-                        {t('unknownMode')}
-                      </option>
-                    )}
-                    <option value="safe">{t('safe')}</option>
-                    <option value="full">{t('full')}</option>
-                  </select>
+                  <span className="a2a-select">
+                    <select required value={mode} onChange={e => setMode(e.target.value)}>
+                      {!knownMode(mode) && (
+                        <option disabled value="">
+                          {t('unknownMode')}
+                        </option>
+                      )}
+                      <option value="safe">{t('safe')}</option>
+                      <option value="full">{t('full')}</option>
+                    </select>
+                    <IconChevronDownOutlineRegular className="a2a-select-arrow" size={16} />
+                  </span>
                 </label>
                 {(mode !== 'safe' || entry.mode !== 'safe') && (
                   <span className="a2a-warning">{t('fullWarning')}</span>
@@ -204,7 +235,8 @@ window.__ModuleLoader__.load({
             <div className="a2a-token">
               <label htmlFor={tokenId}>{t('token')}</label>
               <div className="a2a-token-row">
-                <input
+                <Input
+                  className="a2a-input a2a-secret"
                   id={tokenId}
                   ref={password}
                   name="token"
@@ -217,7 +249,10 @@ window.__ModuleLoader__.load({
                   }}
                 />
                 {entry.hasToken && (
-                  <button
+                  <Button
+                    variant="outline"
+                    className="a2a-outline"
+                    size="sm"
                     type="button"
                     onClick={() => {
                       if (!clear) password.current.value = ''
@@ -225,7 +260,7 @@ window.__ModuleLoader__.load({
                     }}
                   >
                     {t(clear ? 'undo' : 'clear')}
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -256,7 +291,7 @@ window.__ModuleLoader__.load({
                     {field('model', { placeholder: t('default') })}
                   </div>
                   {field('publicUrl', { type: 'url', placeholder: t('default') })}
-                  <label>
+                  <label className="a2a-field">
                     {t('skills')}
                     <textarea name="skills" rows="3" defaultValue={entry.skills.join('\n')} />
                   </label>
@@ -269,12 +304,18 @@ window.__ModuleLoader__.load({
                   {t(error)}
                 </div>
               )}
-              <button type="button" onClick={onCancel}>
+              <Button size="sm" variant="outline" className="a2a-outline" type="button" onClick={onCancel}>
                 {t('cancel')}
-              </button>
-              <button className="a2a-primary" disabled={inbound && !knownMode(mode)}>
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<IconSaveOutlineRegular />}
+                type="submit"
+                disabled={busy || (inbound && !knownMode(mode))}
+              >
                 {t('save')}
-              </button>
+              </Button>
             </div>
           </fieldset>
         </form>
@@ -317,9 +358,9 @@ window.__ModuleLoader__.load({
           <div className="a2a-panel">
             <div className="a2a-row">
               <h3>{t('details')}</h3>
-              <button type="button" onClick={close}>
+              <Button size="sm" icon={<IconCloseOutlineRegular />} onClick={close}>
                 {t('close')}
-              </button>
+              </Button>
             </div>
             <div className="a2a-scroll">
               <div className="a2a-identity">
@@ -338,7 +379,9 @@ window.__ModuleLoader__.load({
                     {capabilities.length ? (
                       <ul className="a2a-tags">
                         {capabilities.map(key => (
-                          <li key={key}>{t(key)}</li>
+                          <li key={key}>
+                            <Tag>{t(key)}</Tag>
+                          </li>
                         ))}
                       </ul>
                     ) : (
@@ -353,7 +396,7 @@ window.__ModuleLoader__.load({
                       <ul className="a2a-tags a2a-skills">
                         {skills.map((name, i) => (
                           <li key={i} title={name}>
-                            {name}
+                            <Tag tone="neutral">{name}</Tag>
                           </li>
                         ))}
                       </ul>
@@ -375,6 +418,7 @@ window.__ModuleLoader__.load({
       )
       const [data, setData] = useState(null)
       const [editing, edit] = useState(null)
+      const [pendingDelete, setPendingDelete] = useState(null)
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState('')
       const [results, setResults] = useState({})
@@ -389,6 +433,8 @@ window.__ModuleLoader__.load({
         if (active.current) return
         const controller = new AbortController()
         active.current = controller
+        // Confirmation belongs to this exact snapshot, never to a reused id after refresh.
+        setPendingDelete(null)
         setBusy(true)
         if (payload.action !== 'test') setError('')
         try {
@@ -438,48 +484,67 @@ window.__ModuleLoader__.load({
         }
       }, [])
       function change(value) {
+        setPendingDelete(null)
         edit(value)
         setError('')
       }
       const disabled = busy || !!editing
-      const action = (key, handler, primary = false) => (
-        <button
-          disabled={disabled || (!data && key !== 'refresh')}
-          className={primary ? 'a2a-primary' : key === 'remove' ? 'a2a-danger' : ''}
-          title={key === 'refresh' ? t('refreshAll') : undefined}
-          onClick={handler}
-        >
-          {t(key)}
-        </button>
-      )
+      function action(key, handler) {
+        const Icon = actionIcons[key]
+        return (
+          <Button
+            size="sm"
+            variant={key === 'add' ? 'primary' : 'outline'}
+            icon={Icon && <Icon size={16} />}
+            disabled={disabled || (!data && key !== 'refresh')}
+            className={key === 'add' ? undefined : key === 'remove' ? 'a2a-outline a2a-danger' : 'a2a-outline'}
+            aria-haspopup={key === 'remove' ? 'dialog' : undefined}
+            onClick={handler}
+          >
+            {t(key)}
+          </Button>
+        )
+      }
       function peerBadge(peer, result) {
-        if (!result) return <span className="a2a-badge">{t(peer.enabled ? 'enabled' : 'disabled')}</span>
+        if (!result) {
+          return (
+            <Tag className="a2a-badge" tone={peer.enabled ? 'success' : 'neutral'}>
+              {t(peer.enabled ? 'enabled' : 'disabled')}
+            </Tag>
+          )
+        }
         const count = result.skills?.length || 0
         const amount = count === 1 ? t('oneSkill') : t('skillCount').replace('#', count)
         const label = result.online ? `${t('online')} · ${amount}` : t('testFailed')
+        const hint = result.online ? t('viewSkills') : `${t('viewError')} · ${failureText(result, t)}`
         return (
-          <button
-            type="button"
-            className={`a2a-badge ${result.online ? 'a2a-up' : 'a2a-alert'}`}
-            disabled={disabled}
-            title={result.online ? t('viewSkills') : `${t('viewError')} · ${failureText(result, t)}`}
-            aria-haspopup="dialog"
-            onClick={() => select(peer.id)}
-          >
-            {label}
-          </button>
+          <Tooltip label={hint} side="top" portal>
+            <Button
+              size="sm"
+              variant="outline"
+              className={`a2a-badge ${result.online ? 'a2a-up' : 'a2a-alert'}`}
+              disabled={disabled || !!pendingDelete}
+              aria-haspopup="dialog"
+              onClick={() => select(peer.id)}
+            >
+              <span>{label}</span>
+              <IconChevronRightOutlineRegular size={14} />
+            </Button>
+          </Tooltip>
         )
       }
       const editor = (entry, inbound = false) => (
         <Editor {...{ entry, inbound, t, busy, error }} onSave={run} onCancel={() => change(null)} />
       )
       return (
-        <div className="wc-a2a">
+        <div className="wc-a2a" lang={language}>
           <div className="a2a-row a2a-toolbar">
             <h3>{t('outbound')}</h3>
             <div className="a2a-actions">
-              {action('refresh', () => run())}
-              {action('add', () => change('new'), true)}
+              <Tooltip label={t('refreshAll')} side="top" portal>
+                {action('refresh', () => run())}
+              </Tooltip>
+              {action('add', () => change('new'))}
             </div>
           </div>
           {!data && busy && t('loading')}
@@ -509,9 +574,7 @@ window.__ModuleLoader__.load({
                         <div className="a2a-actions">
                           {action('test', () => run({ action: 'test', value: { id: a.id } }))}
                           {action('edit', () => change(a.id))}
-                          {action('remove', () => {
-                            if (window.confirm(t('confirm'))) run({ action: 'delete', value: { id: a.id } })
-                          })}
+                          {action('remove', () => setPendingDelete(current => current ?? a))}
                         </div>
                       </>
                     )}
@@ -526,9 +589,12 @@ window.__ModuleLoader__.load({
                   <>
                     <div className="a2a-row">
                       <strong title={data.server.name}>{data.server.name}</strong>
-                      <span className={`a2a-badge ${data.online ? 'a2a-up' : ''}`}>
+                      <Tag
+                        className="a2a-badge"
+                        tone={!data.server.enabled ? 'neutral' : data.online ? 'success' : 'warning'}
+                      >
                         {t(!data.server.enabled ? 'serverDisabled' : data.online ? 'online' : 'offline')}
-                      </span>
+                      </Tag>
                     </div>
                     <span>
                       {t('mode')} · {t(knownMode(data.server.mode) ? data.server.mode : 'unknownMode')}
@@ -555,6 +621,37 @@ window.__ModuleLoader__.load({
                   </>
                 )}
               </section>
+              {pendingDelete && data.agents.includes(pendingDelete) && (
+                <Modal
+                  open
+                  title={t('confirm')}
+                  tone="warning"
+                  closeLabel={t('close')}
+                  onClose={() => setPendingDelete(null)}
+                  className="a2a-confirm"
+                  footer={
+                    <>
+                      <Button variant="outline" data-modal-autofocus onClick={() => setPendingDelete(null)}>
+                        {t('cancel')}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="a2a-danger"
+                        icon={<IconTrashOutlineRegular />}
+                        disabled={disabled}
+                        onClick={() => run({ action: 'delete', value: { id: pendingDelete.id } })}
+                      >
+                        {t('remove')}
+                      </Button>
+                    </>
+                  }
+                >
+                  <div className="a2a-confirm-peer">
+                    <strong>{pendingDelete.name}</strong>
+                    <div>{pendingDelete.url}</div>
+                  </div>
+                </Modal>
+              )}
               {selected && <Details peer={selected} result={results[selected.id]} t={t} close={close} />}
             </>
           )}

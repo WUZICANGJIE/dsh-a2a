@@ -195,176 +195,7 @@
   };
 
   // src/client/styles.css
-  var styles_default = `.wc-a2a {
-  --line: var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent));
-  --danger: var(--dsw-alias-state-error-primary, color-mix(in srgb, #ed4040 72%, currentColor));
-  --accent: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #3968d9));
-  --on-accent: var(--dsw-alias-label-primary-foreground, white);
-  container-type: inline-size;
-  width: 100%;
-  color: var(--dsw-alias-label-primary, inherit);
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.wc-a2a, .wc-a2a section, .wc-a2a fieldset, .wc-a2a label { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.wc-a2a section { border: 1px solid var(--line); border-radius: var(--dsw-radius-md, 12px); padding: 16px; gap: 6px; }
-.wc-a2a h3 { font-size: 14px; line-height: 20px; margin: 0; font-weight: 500; }
-.wc-a2a > h3 { margin-top: 12px; }
-.wc-a2a .a2a-drawer h3 { font-size: 16px; line-height: 1.5; font-weight: 600; }
-.wc-a2a .a2a-row, .wc-a2a .a2a-actions, .wc-a2a .a2a-toggle { display: flex; flex-flow: row wrap; gap: 8px; align-items: center; }
-.wc-a2a .a2a-row { justify-content: space-between; }
-.wc-a2a .a2a-actions { justify-content: flex-end; margin-top: 6px; }
-.wc-a2a fieldset { border: 0; padding: 8px 0 0; margin: 0; }
-.wc-a2a label { gap: 4px; font-size: 13px; }
-.wc-a2a .a2a-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.wc-a2a :is(button,input,textarea,select) { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: var(--dsw-alias-bg-layer-1,transparent); min-width: 0; accent-color: var(--accent); }
-.wc-a2a button { cursor: pointer; padding: 5px 11px; font-size: 13px; }
-.wc-a2a button:hover { background: var(--dsw-alias-interactive-bg-hover, #8882); }
-.wc-a2a button.a2a-primary { color: var(--on-accent); background: var(--accent); border-color: transparent; }
-.wc-a2a button:disabled { opacity: .5; cursor: default; }
-.wc-a2a span, .wc-a2a code { color: var(--dsw-alias-label-secondary, #818996); font-size: 13px; }
-.wc-a2a .a2a-up { color: var(--dsw-alias-state-success-primary,#169760); }
-.wc-a2a .a2a-alert, .wc-a2a button.a2a-danger { color: var(--danger); }
-.wc-a2a button.a2a-danger { border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
-.wc-a2a button.a2a-danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
-.wc-a2a .a2a-warning {
-  background: color-mix(in srgb, #e5a323 12%, transparent);
-  color: color-mix(in srgb, #ed9d10 56%, currentColor);
-  padding: 8px 10px;
-  border-radius: 8px;
-}
-.wc-a2a .a2a-actions .a2a-alert { flex: 1 1 200px; font-size: 13px; }
-.wc-a2a .a2a-actions { scroll-margin-block: 16px; }
-.wc-a2a summary { cursor: pointer; font-size: 13px; }
-.wc-a2a .a2a-env { color: var(--dsw-alias-label-secondary, inherit); }
-.wc-a2a .a2a-advanced { border-top: 1px solid var(--line); padding-top: 12px; }
-.wc-a2a .a2a-fields { display: grid; gap: 12px; margin-top: 12px; grid-template-columns: minmax(0, 1fr); }
-.wc-a2a .a2a-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-.wc-a2a .a2a-copy code { color: inherit; user-select: all; }
-.wc-a2a .a2a-copy .a2a-alert { grid-column: 1 / -1; }
-.wc-a2a .a2a-env .a2a-copy { margin-block: 8px; }
-.wc-a2a .a2a-env code {
-  white-space: nowrap;
-  overflow-wrap: normal;
-  word-break: normal;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.wc-a2a .a2a-token { display: grid; gap: 4px; min-width: 0; }
-.wc-a2a .a2a-token-row { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
-.wc-a2a .a2a-token-row input { flex: 1; }
-.wc-a2a .a2a-token-row button { flex: none; min-width: 5em; }
-.wc-a2a .a2a-endpoint { padding-top: 6px; }
-.wc-a2a input[type="checkbox"] {
-  appearance: none;
-  display: grid;
-  place-content: center;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  margin: 0;
-  border: 1px solid color-mix(in srgb, currentColor 48%, transparent);
-  border-radius: 4px;
-  background: transparent;
-  cursor: pointer;
-}
-.wc-a2a input[type="checkbox"]:checked {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border-color: var(--accent);
-}
-.wc-a2a input[type="checkbox"]:checked::after {
-  content: '';
-  width: 8px;
-  height: 4px;
-  border: solid var(--accent);
-  border-width: 0 0 2px 2px;
-  transform: translateY(-1px) rotate(-45deg);
-}
-.wc-a2a input:disabled { opacity: .55; }
-@media (forced-colors: active) {
-  .wc-a2a input[type="checkbox"] { appearance: auto; }
-  .wc-a2a input[type="checkbox"]:checked::after { content: none; }
-}
-@container (max-width: 390px) { .wc-a2a .a2a-grid { grid-template-columns: 1fr; } }
-
-/* The test result replaces the state in the same line, even for long aliases. */
-.wc-a2a .a2a-toolbar .a2a-actions { margin: 0 0 0 auto; }
-.wc-a2a section > .a2a-row { flex-wrap: nowrap; }
-.wc-a2a section > .a2a-row strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wc-a2a .a2a-badge {
-  box-sizing: border-box;
-  flex: none;
-  max-width: 68%;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: color-mix(in srgb, currentColor 7%, transparent);
-  line-height: 24px;
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.wc-a2a .a2a-badge.a2a-up {
-  color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #169760) 57%, var(--dsw-alias-label-primary, CanvasText));
-}
-.wc-a2a .a2a-badge.a2a-alert, .wc-a2a .a2a-drawer .a2a-alert {
-  color: color-mix(in srgb, var(--danger) 68%, var(--dsw-alias-label-primary, CanvasText));
-}
-.wc-a2a button.a2a-badge::after { content: '\u203A'; margin-left: 6px; }
-.wc-a2a button.a2a-badge:hover { border-color: currentColor; }
-.wc-a2a .a2a-drawer {
-  position: fixed;
-  inset: 0 0 0 auto;
-  width: min(424px, 100vw - 24px);
-  height: 100%;
-  max-width: none;
-  max-height: 100dvh;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: inherit;
-  background: var(--dsw-alias-bg-layer-2, Canvas);
-  box-shadow: -8px 0 36px #0002;
-  overflow: hidden;
-}
-.wc-a2a .a2a-drawer::backdrop { background: rgb(0 0 0 / 28%); }
-.wc-a2a .a2a-panel { display: flex; flex-direction: column; height: 100%; }
-.wc-a2a .a2a-panel > .a2a-row {
-  padding: 16px 20px;
-  margin: 0;
-  border-bottom: 1px solid var(--line);
-}
-.wc-a2a .a2a-scroll {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  padding: 20px 20px max(24px, env(safe-area-inset-bottom));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.wc-a2a .a2a-identity { display: grid; gap: 4px; }
-.wc-a2a .a2a-identity strong { font-size: 17px; }
-.wc-a2a .a2a-scroll p { margin: 0; white-space: pre-wrap; }
-.wc-a2a .a2a-scroll h4 { margin: 0 0 10px; font-size: 14px; }
-.wc-a2a .a2a-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
-.wc-a2a .a2a-tags li {
-  box-sizing: border-box;
-  max-width: 100%;
-  padding: 3px 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 12px;
-  line-height: 18px;
-  white-space: nowrap;
-  overflow-wrap: normal;
-  word-break: normal;
-  overflow-x: auto;
-}
-.wc-a2a .a2a-skills li { background: color-mix(in srgb, currentColor 6%, transparent); border-color: transparent; }
-`;
+  var styles_default = ".wc-a2a {\n  --a2a-action-width: 144px;\n  --line: var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent));\n  --danger: var(--dsw-alias-state-error-primary, color-mix(in srgb, #ed4040 72%, currentColor));\n  container-type: inline-size;\n  width: 100%;\n  color: var(--dsw-alias-label-primary, inherit);\n  font-size: 14px;\n  line-height: 1.5;\n  overflow-wrap: anywhere;\n}\n.wc-a2a:lang(zh) { --a2a-action-width: 104px; }\n.wc-a2a, .wc-a2a section, .wc-a2a fieldset, .wc-a2a .a2a-field { display: flex; flex-direction: column; gap: 12px; min-width: 0; }\n.wc-a2a section { border-radius: var(--dsw-radius-md, 12px); gap: 6px; }\n.wc-a2a h3 { font-size: 14px; line-height: 20px; margin: 0; font-weight: 600; }\n.wc-a2a > h3 { margin-top: 12px; }\n.wc-a2a .a2a-drawer h3 { font-size: 16px; line-height: 1.5; font-weight: 600; }\n.wc-a2a .a2a-row, .wc-a2a .a2a-actions { display: flex; flex-flow: row wrap; gap: 12px; align-items: center; }\n.wc-a2a .a2a-row { justify-content: space-between; }\n.wc-a2a .a2a-actions { justify-content: flex-end; scroll-margin-block: 16px; }\n.wc-a2a .a2a-toolbar .a2a-actions { margin-left: auto; }\n.wc-a2a .a2a-actions button, .wc-a2a .a2a-token-row button, .wc-a2a .a2a-copy button {\n  width: var(--a2a-action-width);\n  max-width: 100%;\n  height: 34px;\n  padding-inline: 6px;\n  border-radius: var(--dsw-radius-lg, 16px);\n  font-size: 13px;\n  white-space: nowrap;\n}\n/* Paint the native outline at the field edge, not inside a transparent border. */\n.wc-a2a .a2a-outline {\n  border-color: var(--dsh-button-outline-color, var(--dsw-alias-border-l3));\n  box-shadow: none;\n}\n.wc-a2a fieldset { border: 0; padding: 4px 0 0; margin: 0; gap: 16px; }\n.wc-a2a fieldset > span { line-height: 20px; }\n.wc-a2a .a2a-field, .wc-a2a .a2a-token { gap: 6px; font-size: 13px; line-height: 20px; font-weight: 500; }\n.wc-a2a .a2a-grid { display: grid; grid-template-columns: minmax(0, 1fr) var(--a2a-action-width); gap: 12px; align-items: end; }\n.wc-a2a .a2a-input, .wc-a2a select, .wc-a2a textarea {\n  box-sizing: border-box;\n  min-width: 0;\n  width: 100%;\n  height: 34px;\n  padding-inline: 10px;\n  border-radius: var(--dsw-radius-lg, 16px);\n}\n.wc-a2a .a2a-input input { padding-inline: 0; }\n.wc-a2a select, .wc-a2a textarea {\n  font: inherit;\n  font-size: 14px;\n  color: inherit;\n  border: 1px solid var(--line);\n  background: var(--dsw-alias-bg-layer-1, transparent);\n  padding-block: 7px;\n}\n.wc-a2a .a2a-select { position: relative; display: flex; min-width: 0; }\n.wc-a2a .a2a-select select {\n  appearance: none;\n  padding-inline: 11px 32px;\n  text-overflow: ellipsis;\n}\n.wc-a2a .a2a-select-arrow {\n  position: absolute;\n  inset-inline-end: 9px;\n  top: 50%;\n  transform: translateY(-50%);\n  pointer-events: none;\n}\n@media (forced-colors: active) {\n  .wc-a2a .a2a-select select { appearance: auto; padding-inline: 7px; }\n  .wc-a2a .a2a-select-arrow { display: none; }\n}\n.wc-a2a textarea { height: auto; resize: vertical; }\n.wc-a2a section > span:not(.a2a-warning), .wc-a2a fieldset > span:not(.a2a-warning),\n.wc-a2a .a2a-endpoint > span, .wc-a2a .a2a-identity > span, .wc-a2a .a2a-env > span,\n.wc-a2a .a2a-scroll h4 span, .wc-a2a code { color: var(--dsw-alias-label-secondary, #818996); font-size: 13px; }\n.wc-a2a .a2a-alert, .wc-a2a .a2a-danger { color: var(--danger); }\n.wc-a2a .a2a-warning {\n  background: color-mix(in srgb, #e5a323 12%, transparent);\n  color: color-mix(in srgb, #ed9d10 56%, currentColor);\n  padding: 8px 10px;\n  border-radius: 8px;\n}\n.wc-a2a .a2a-actions .a2a-alert { flex: 1 1 200px; font-size: 13px; }\n.wc-a2a summary {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 32px;\n  cursor: pointer;\n  list-style: none;\n  font-size: 13px;\n  line-height: 20px;\n}\n.wc-a2a summary::after {\n  content: '';\n  width: 6px;\n  height: 6px;\n  border: solid currentColor;\n  border-width: 0 1.5px 1.5px 0;\n  transform: rotate(45deg) translate(-1px, -1px);\n}\n.wc-a2a details[open] > summary::after { transform: rotate(225deg); }\n.wc-a2a .a2a-env { color: var(--dsw-alias-label-secondary, inherit); }\n.wc-a2a .a2a-fields { display: grid; gap: 12px; margin-top: 12px; grid-template-columns: minmax(0, 1fr); }\n.wc-a2a .a2a-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }\n.wc-a2a .a2a-copy code { color: inherit; user-select: all; }\n.wc-a2a .a2a-copy .a2a-alert { grid-column: 1 / -1; }\n.wc-a2a .a2a-env .a2a-copy { margin-block: 8px; }\n.wc-a2a .a2a-env code {\n  white-space: nowrap;\n  overflow-wrap: normal;\n  word-break: normal;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wc-a2a .a2a-token { display: grid; grid-template-columns: minmax(0, 1fr); }\n.wc-a2a .a2a-token-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; align-items: center; min-width: 0; }\n/* Wrap Clear before it squeezes the saved-token hint. */\n.wc-a2a .a2a-secret { flex: 1 1 200px; }\n.wc-a2a .a2a-token-row button { flex: none; }\n.wc-a2a .a2a-endpoint { padding-top: 6px; }\n@container (max-width: 390px) { .wc-a2a .a2a-grid { grid-template-columns: 1fr; } }\n\n/* The test result replaces the state in the same line, even for long aliases. */\n.wc-a2a section > .a2a-row { flex-wrap: nowrap; }\n.wc-a2a section > .a2a-row strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n.wc-a2a .a2a-badge { flex: none; max-width: 68%; }\n.wc-a2a .a2a-badge > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.wc-a2a .a2a-badge > svg { flex: none; }\n.wc-a2a .a2a-badge.a2a-up {\n  color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #169760) 57%, var(--dsw-alias-label-primary, CanvasText));\n}\n.wc-a2a .a2a-badge.a2a-alert, .wc-a2a .a2a-drawer .a2a-alert {\n  color: color-mix(in srgb, var(--danger) 68%, var(--dsw-alias-label-primary, CanvasText));\n}\n.a2a-confirm { max-height: 100%; overflow: auto; }\n.a2a-confirm .a2a-danger { color: var(--dsw-alias-state-error-primary); }\n.a2a-confirm-peer { overflow-wrap: anywhere; max-height: 36dvh; overflow: auto; }\n.wc-a2a .a2a-drawer {\n  position: fixed;\n  inset: 0 0 0 auto;\n  width: min(424px, 100vw - 24px);\n  height: 100%;\n  max-width: none;\n  max-height: 100dvh;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  color: inherit;\n  background: var(--dsw-alias-bg-layer-2, Canvas);\n  box-shadow: -8px 0 36px #0002;\n  overflow: hidden;\n}\n.wc-a2a .a2a-drawer::backdrop { background: rgb(0 0 0 / 28%); }\n.wc-a2a .a2a-panel { display: flex; flex-direction: column; height: 100%; }\n.wc-a2a .a2a-panel > .a2a-row {\n  padding: 16px 20px;\n  margin: 0;\n  border-bottom: 1px solid var(--line);\n}\n.wc-a2a .a2a-scroll {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 20px;\n  padding: 20px 20px max(24px, env(safe-area-inset-bottom));\n  overflow-y: auto;\n  overscroll-behavior: contain;\n}\n.wc-a2a .a2a-identity { display: grid; gap: 4px; }\n.wc-a2a .a2a-identity strong { font-size: 17px; }\n.wc-a2a .a2a-scroll p { margin: 0; white-space: pre-wrap; }\n.wc-a2a .a2a-scroll h4 { margin: 0 0 10px; font-size: 14px; }\n.wc-a2a .a2a-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }\n.wc-a2a .a2a-tags li {\n  box-sizing: border-box;\n  max-width: 100%;\n  white-space: nowrap;\n  overflow-wrap: normal;\n  word-break: normal;\n  overflow-x: auto;\n}\n";
 
   // src/client/index.js
   var id = "@wuzicangjie/dsh-a2a";
@@ -419,10 +250,38 @@
     id,
     factory(require2) {
       const React = require2("react");
+      const {
+        Button,
+        Checkbox,
+        Input,
+        Modal,
+        Tag,
+        Tooltip,
+        writeClipboard,
+        IconCheckOutlineRegular,
+        IconChevronDownOutlineRegular,
+        IconChevronRightOutlineRegular,
+        IconCloseOutlineRegular,
+        IconCopyOutlineRegular,
+        IconEditOutlineRegular,
+        IconLinkOutlineRegular,
+        IconPlusOutlineRegular,
+        IconRefreshOutlineRegular,
+        IconSaveOutlineRegular,
+        IconTrashOutlineRegular
+      } = require2("@deepseek-ai/dsh-client-ui-primitives");
+      const actionIcons = {
+        refresh: IconRefreshOutlineRegular,
+        add: IconPlusOutlineRegular,
+        edit: IconEditOutlineRegular,
+        test: IconLinkOutlineRegular,
+        remove: IconTrashOutlineRegular
+      };
       const { useState, useEffect, useRef } = React;
       function CopyValue({ label, value, t }) {
         const [feedback, setFeedback] = useState("");
         const code = useRef(null);
+        const copyLabel = t(feedback === "copied" ? "copied" : "copy");
         useEffect(() => {
           if (!feedback) return;
           const timer = setTimeout(() => setFeedback(""), 1800);
@@ -430,8 +289,9 @@
         }, [feedback]);
         async function copy() {
           try {
-            if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
-            else {
+            if (navigator.clipboard?.writeText) {
+              if (!await writeClipboard(value)) throw new Error();
+            } else {
               const selection = window.getSelection();
               selection.selectAllChildren(code.current);
               if (!document.execCommand?.("copy")) throw new Error();
@@ -439,6 +299,7 @@
             }
             setFeedback("copied");
           } catch {
+            if (code.current) window.getSelection()?.selectAllChildren(code.current);
             setFeedback("copyFailed");
           }
         }
@@ -451,10 +312,24 @@
             title: label === "envVariable" ? value : void 0
           },
           value
-        ), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: copy, "aria-label": `${t("copy")} \xB7 ${t(label)}`, "aria-live": "polite" }, t(feedback === "copied" ? "copied" : "copy")), feedback === "copyFailed" && /* @__PURE__ */ React.createElement("span", { role: "alert", className: "a2a-alert" }, t(feedback)));
+        ), /* @__PURE__ */ React.createElement(
+          Button,
+          {
+            type: "button",
+            size: "sm",
+            variant: "outline",
+            className: "a2a-outline",
+            icon: feedback === "copied" ? /* @__PURE__ */ React.createElement(IconCheckOutlineRegular, null) : /* @__PURE__ */ React.createElement(IconCopyOutlineRegular, null),
+            onClick: copy,
+            "aria-label": `${copyLabel} \xB7 ${t(label)}`,
+            "aria-live": "polite"
+          },
+          copyLabel
+        ), feedback === "copyFailed" && /* @__PURE__ */ React.createElement("span", { role: "alert", className: "a2a-alert" }, t(feedback)));
       }
       function Editor({ entry, inbound = false, t, onSave, onCancel, busy, error }) {
         const [mode, setMode] = useState(knownMode(entry.mode) ? entry.mode : "");
+        const [enabled, setEnabled] = useState(Boolean(entry.enabled));
         const [clear, setClear] = useState(false);
         const password = useRef(null);
         const tokenId = React.useId();
@@ -467,7 +342,7 @@
             advanced.current.open = true;
           actions.current?.scrollIntoView?.({ block: "nearest" });
         }, [error]);
-        const field = (key, props = {}) => /* @__PURE__ */ React.createElement("label", null, t(key), /* @__PURE__ */ React.createElement("input", { name: key, defaultValue: entry[key] ?? "", ...props }));
+        const field = (key, props = {}) => /* @__PURE__ */ React.createElement("label", { className: "a2a-field" }, t(key), /* @__PURE__ */ React.createElement(Input, { className: "a2a-input", name: key, defaultValue: entry[key] ?? "", ...props }));
         const timeout = field("timeout", {
           type: "number",
           min: 1,
@@ -483,7 +358,7 @@
           const value = {
             id: entry.id,
             name: form.get("name"),
-            enabled: form.has("enabled"),
+            enabled,
             timeoutSeconds: Number(form.get("timeout"))
           };
           if (inbound) {
@@ -502,9 +377,18 @@
             clearToken: clear && !token
           });
         }
-        return /* @__PURE__ */ React.createElement("form", { onSubmit: submit, autoComplete: "off" }, /* @__PURE__ */ React.createElement("fieldset", { disabled: busy }, /* @__PURE__ */ React.createElement("label", { className: "a2a-toggle" }, /* @__PURE__ */ React.createElement("input", { name: "enabled", type: "checkbox", defaultChecked: entry.enabled }), t(inbound ? "turnOn" : "enabled")), inbound ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("label", null, t("mode"), /* @__PURE__ */ React.createElement("select", { required: true, value: mode, onChange: (e) => setMode(e.target.value) }, !knownMode(mode) && /* @__PURE__ */ React.createElement("option", { disabled: true, value: "" }, t("unknownMode")), /* @__PURE__ */ React.createElement("option", { value: "safe" }, t("safe")), /* @__PURE__ */ React.createElement("option", { value: "full" }, t("full")))), (mode !== "safe" || entry.mode !== "safe") && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), name, field("description")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-grid" }, name, timeout), field("url", { type: "url", required: true, placeholder: "https://agent.example.com" })), /* @__PURE__ */ React.createElement("div", { className: "a2a-token" }, /* @__PURE__ */ React.createElement("label", { htmlFor: tokenId }, t("token")), /* @__PURE__ */ React.createElement("div", { className: "a2a-token-row" }, /* @__PURE__ */ React.createElement(
-          "input",
+        return /* @__PURE__ */ React.createElement("form", { onSubmit: submit, autoComplete: "off" }, /* @__PURE__ */ React.createElement("fieldset", { disabled: busy }, /* @__PURE__ */ React.createElement(
+          Checkbox,
           {
+            label: t(inbound ? "turnOn" : "enabled"),
+            checked: enabled,
+            onChange: setEnabled,
+            disabled: busy
+          }
+        ), inbound ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("label", { className: "a2a-field" }, t("mode"), /* @__PURE__ */ React.createElement("span", { className: "a2a-select" }, /* @__PURE__ */ React.createElement("select", { required: true, value: mode, onChange: (e) => setMode(e.target.value) }, !knownMode(mode) && /* @__PURE__ */ React.createElement("option", { disabled: true, value: "" }, t("unknownMode")), /* @__PURE__ */ React.createElement("option", { value: "safe" }, t("safe")), /* @__PURE__ */ React.createElement("option", { value: "full" }, t("full"))), /* @__PURE__ */ React.createElement(IconChevronDownOutlineRegular, { className: "a2a-select-arrow", size: 16 }))), (mode !== "safe" || entry.mode !== "safe") && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), name, field("description")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-grid" }, name, timeout), field("url", { type: "url", required: true, placeholder: "https://agent.example.com" })), /* @__PURE__ */ React.createElement("div", { className: "a2a-token" }, /* @__PURE__ */ React.createElement("label", { htmlFor: tokenId }, t("token")), /* @__PURE__ */ React.createElement("div", { className: "a2a-token-row" }, /* @__PURE__ */ React.createElement(
+          Input,
+          {
+            className: "a2a-input a2a-secret",
             id: tokenId,
             ref: password,
             name: "token",
@@ -517,8 +401,11 @@
             }
           }
         ), entry.hasToken && /* @__PURE__ */ React.createElement(
-          "button",
+          Button,
           {
+            variant: "outline",
+            className: "a2a-outline",
+            size: "sm",
             type: "button",
             onClick: () => {
               if (!clear) password.current.value = "";
@@ -537,8 +424,18 @@
             }
           },
           /* @__PURE__ */ React.createElement("summary", null, t("advanced")),
-          /* @__PURE__ */ React.createElement("div", { className: "a2a-fields" }, timeout, field("workspace"), /* @__PURE__ */ React.createElement("div", { className: "a2a-grid" }, field("provider", { placeholder: t("default") }), field("model", { placeholder: t("default") })), field("publicUrl", { type: "url", placeholder: t("default") }), /* @__PURE__ */ React.createElement("label", null, t("skills"), /* @__PURE__ */ React.createElement("textarea", { name: "skills", rows: "3", defaultValue: entry.skills.join("\n") })))
-        ), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions", ref: actions }, error && /* @__PURE__ */ React.createElement("div", { className: "a2a-alert", role: "alert" }, t(error)), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onCancel }, t("cancel")), /* @__PURE__ */ React.createElement("button", { className: "a2a-primary", disabled: inbound && !knownMode(mode) }, t("save")))));
+          /* @__PURE__ */ React.createElement("div", { className: "a2a-fields" }, timeout, field("workspace"), /* @__PURE__ */ React.createElement("div", { className: "a2a-grid" }, field("provider", { placeholder: t("default") }), field("model", { placeholder: t("default") })), field("publicUrl", { type: "url", placeholder: t("default") }), /* @__PURE__ */ React.createElement("label", { className: "a2a-field" }, t("skills"), /* @__PURE__ */ React.createElement("textarea", { name: "skills", rows: "3", defaultValue: entry.skills.join("\n") })))
+        ), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions", ref: actions }, error && /* @__PURE__ */ React.createElement("div", { className: "a2a-alert", role: "alert" }, t(error)), /* @__PURE__ */ React.createElement(Button, { size: "sm", variant: "outline", className: "a2a-outline", type: "button", onClick: onCancel }, t("cancel")), /* @__PURE__ */ React.createElement(
+          Button,
+          {
+            size: "sm",
+            variant: "primary",
+            icon: /* @__PURE__ */ React.createElement(IconSaveOutlineRegular, null),
+            type: "submit",
+            disabled: busy || inbound && !knownMode(mode)
+          },
+          t("save")
+        ))));
       }
       function failureText(result, t) {
         const reason = t(result.error || "cardUnreachable");
@@ -574,7 +471,7 @@
               if (event.target === event.currentTarget) close();
             }
           },
-          /* @__PURE__ */ React.createElement("div", { className: "a2a-panel" }, /* @__PURE__ */ React.createElement("div", { className: "a2a-row" }, /* @__PURE__ */ React.createElement("h3", null, t("details")), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: close }, t("close"))), /* @__PURE__ */ React.createElement("div", { className: "a2a-scroll" }, /* @__PURE__ */ React.createElement("div", { className: "a2a-identity" }, /* @__PURE__ */ React.createElement("strong", null, result.remoteName || peer.name), /* @__PURE__ */ React.createElement("span", null, peer.url)), !result.online ? /* @__PURE__ */ React.createElement("div", { role: "alert", className: "a2a-alert" }, failureText(result, t)) : /* @__PURE__ */ React.createElement(React.Fragment, null, result.description && /* @__PURE__ */ React.createElement("p", null, result.description), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h4", null, t("protocolCapabilities")), capabilities.length ? /* @__PURE__ */ React.createElement("ul", { className: "a2a-tags" }, capabilities.map((key) => /* @__PURE__ */ React.createElement("li", { key }, t(key)))) : /* @__PURE__ */ React.createElement("span", null, t("none"))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h4", null, t("skillList"), " ", /* @__PURE__ */ React.createElement("span", null, skills.length)), skills.length ? /* @__PURE__ */ React.createElement("ul", { className: "a2a-tags a2a-skills" }, skills.map((name, i) => /* @__PURE__ */ React.createElement("li", { key: i, title: name }, name))) : /* @__PURE__ */ React.createElement("span", null, t("none"))))))
+          /* @__PURE__ */ React.createElement("div", { className: "a2a-panel" }, /* @__PURE__ */ React.createElement("div", { className: "a2a-row" }, /* @__PURE__ */ React.createElement("h3", null, t("details")), /* @__PURE__ */ React.createElement(Button, { size: "sm", icon: /* @__PURE__ */ React.createElement(IconCloseOutlineRegular, null), onClick: close }, t("close"))), /* @__PURE__ */ React.createElement("div", { className: "a2a-scroll" }, /* @__PURE__ */ React.createElement("div", { className: "a2a-identity" }, /* @__PURE__ */ React.createElement("strong", null, result.remoteName || peer.name), /* @__PURE__ */ React.createElement("span", null, peer.url)), !result.online ? /* @__PURE__ */ React.createElement("div", { role: "alert", className: "a2a-alert" }, failureText(result, t)) : /* @__PURE__ */ React.createElement(React.Fragment, null, result.description && /* @__PURE__ */ React.createElement("p", null, result.description), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h4", null, t("protocolCapabilities")), capabilities.length ? /* @__PURE__ */ React.createElement("ul", { className: "a2a-tags" }, capabilities.map((key) => /* @__PURE__ */ React.createElement("li", { key }, /* @__PURE__ */ React.createElement(Tag, null, t(key))))) : /* @__PURE__ */ React.createElement("span", null, t("none"))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h4", null, t("skillList"), " ", /* @__PURE__ */ React.createElement("span", null, skills.length)), skills.length ? /* @__PURE__ */ React.createElement("ul", { className: "a2a-tags a2a-skills" }, skills.map((name, i) => /* @__PURE__ */ React.createElement("li", { key: i, title: name }, /* @__PURE__ */ React.createElement(Tag, { tone: "neutral" }, name)))) : /* @__PURE__ */ React.createElement("span", null, t("none"))))))
         );
       }
       function Settings({ t, locale }) {
@@ -585,6 +482,7 @@
         );
         const [data, setData] = useState(null);
         const [editing, edit] = useState(null);
+        const [pendingDelete, setPendingDelete] = useState(null);
         const [busy, setBusy] = useState(false);
         const [error, setError] = useState("");
         const [results, setResults] = useState({});
@@ -599,6 +497,7 @@
           if (active.current) return;
           const controller = new AbortController();
           active.current = controller;
+          setPendingDelete(null);
           setBusy(true);
           if (payload.action !== "test") setError("");
           try {
@@ -648,47 +547,85 @@
           };
         }, []);
         function change(value) {
+          setPendingDelete(null);
           edit(value);
           setError("");
         }
         const disabled = busy || !!editing;
-        const action = (key, handler, primary = false) => /* @__PURE__ */ React.createElement(
-          "button",
-          {
-            disabled: disabled || !data && key !== "refresh",
-            className: primary ? "a2a-primary" : key === "remove" ? "a2a-danger" : "",
-            title: key === "refresh" ? t("refreshAll") : void 0,
-            onClick: handler
-          },
-          t(key)
-        );
+        function action(key, handler) {
+          const Icon = actionIcons[key];
+          return /* @__PURE__ */ React.createElement(
+            Button,
+            {
+              size: "sm",
+              variant: key === "add" ? "primary" : "outline",
+              icon: Icon && /* @__PURE__ */ React.createElement(Icon, { size: 16 }),
+              disabled: disabled || !data && key !== "refresh",
+              className: key === "add" ? void 0 : key === "remove" ? "a2a-outline a2a-danger" : "a2a-outline",
+              "aria-haspopup": key === "remove" ? "dialog" : void 0,
+              onClick: handler
+            },
+            t(key)
+          );
+        }
         function peerBadge(peer, result) {
-          if (!result) return /* @__PURE__ */ React.createElement("span", { className: "a2a-badge" }, t(peer.enabled ? "enabled" : "disabled"));
+          if (!result) {
+            return /* @__PURE__ */ React.createElement(Tag, { className: "a2a-badge", tone: peer.enabled ? "success" : "neutral" }, t(peer.enabled ? "enabled" : "disabled"));
+          }
           const count = result.skills?.length || 0;
           const amount = count === 1 ? t("oneSkill") : t("skillCount").replace("#", count);
           const label = result.online ? `${t("online")} \xB7 ${amount}` : t("testFailed");
-          return /* @__PURE__ */ React.createElement(
-            "button",
+          const hint = result.online ? t("viewSkills") : `${t("viewError")} \xB7 ${failureText(result, t)}`;
+          return /* @__PURE__ */ React.createElement(Tooltip, { label: hint, side: "top", portal: true }, /* @__PURE__ */ React.createElement(
+            Button,
             {
-              type: "button",
+              size: "sm",
+              variant: "outline",
               className: `a2a-badge ${result.online ? "a2a-up" : "a2a-alert"}`,
-              disabled,
-              title: result.online ? t("viewSkills") : `${t("viewError")} \xB7 ${failureText(result, t)}`,
+              disabled: disabled || !!pendingDelete,
               "aria-haspopup": "dialog",
               onClick: () => select(peer.id)
             },
-            label
-          );
+            /* @__PURE__ */ React.createElement("span", null, label),
+            /* @__PURE__ */ React.createElement(IconChevronRightOutlineRegular, { size: 14 })
+          ));
         }
         const editor = (entry, inbound = false) => /* @__PURE__ */ React.createElement(Editor, { ...{ entry, inbound, t, busy, error }, onSave: run, onCancel: () => change(null) });
-        return /* @__PURE__ */ React.createElement("div", { className: "wc-a2a" }, /* @__PURE__ */ React.createElement("div", { className: "a2a-row a2a-toolbar" }, /* @__PURE__ */ React.createElement("h3", null, t("outbound")), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions" }, action("refresh", () => run()), action("add", () => change("new"), true))), !data && busy && t("loading"), error && !editing && /* @__PURE__ */ React.createElement("div", { role: "alert", className: "a2a-alert" }, t(error)), data && /* @__PURE__ */ React.createElement(React.Fragment, null, data.cleanupWarning && /* @__PURE__ */ React.createElement("span", { role: "status" }, t("cleanupWarning")), editing === "new" && editor({ enabled: true, timeoutSeconds: 120 }), !data.agents.length && !editing && /* @__PURE__ */ React.createElement("span", null, t("empty")), data.agents.map((a) => {
+        return /* @__PURE__ */ React.createElement("div", { className: "wc-a2a", lang: language }, /* @__PURE__ */ React.createElement("div", { className: "a2a-row a2a-toolbar" }, /* @__PURE__ */ React.createElement("h3", null, t("outbound")), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions" }, /* @__PURE__ */ React.createElement(Tooltip, { label: t("refreshAll"), side: "top", portal: true }, action("refresh", () => run())), action("add", () => change("new")))), !data && busy && t("loading"), error && !editing && /* @__PURE__ */ React.createElement("div", { role: "alert", className: "a2a-alert" }, t(error)), data && /* @__PURE__ */ React.createElement(React.Fragment, null, data.cleanupWarning && /* @__PURE__ */ React.createElement("span", { role: "status" }, t("cleanupWarning")), editing === "new" && editor({ enabled: true, timeoutSeconds: 120 }), !data.agents.length && !editing && /* @__PURE__ */ React.createElement("span", null, t("empty")), data.agents.map((a) => {
           const result = results[a.id];
-          return /* @__PURE__ */ React.createElement("section", { key: a.id }, editing === a.id ? editor(a) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-row" }, /* @__PURE__ */ React.createElement("strong", { title: a.name }, a.name), peerBadge(a, result)), /* @__PURE__ */ React.createElement("span", null, a.url), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions" }, action("test", () => run({ action: "test", value: { id: a.id } })), action("edit", () => change(a.id)), action("remove", () => {
-            if (window.confirm(t("confirm"))) run({ action: "delete", value: { id: a.id } });
-          }))));
-        }), /* @__PURE__ */ React.createElement("h3", null, t("inbound")), /* @__PURE__ */ React.createElement("section", null, editing === "server" ? editor(data.server, true) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-row" }, /* @__PURE__ */ React.createElement("strong", { title: data.server.name }, data.server.name), /* @__PURE__ */ React.createElement("span", { className: `a2a-badge ${data.online ? "a2a-up" : ""}` }, t(!data.server.enabled ? "serverDisabled" : data.online ? "online" : "offline"))), /* @__PURE__ */ React.createElement("span", null, t("mode"), " \xB7 ", t(knownMode(data.server.mode) ? data.server.mode : "unknownMode")), data.server.mode !== "safe" && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), /* @__PURE__ */ React.createElement("span", null, t("last"), " \xB7", " ", data.lastInbound ? `${data.lastInbound.address} \xB7 ${new Date(data.lastInbound.at).toLocaleString(language)}` : t("never")), data.startupError && /* @__PURE__ */ React.createElement("div", { className: "a2a-alert" }, t(errorKey(data.startupError))), data.online && ["cardUrl", "rpcUrl"].map(
+          return /* @__PURE__ */ React.createElement("section", { key: a.id }, editing === a.id ? editor(a) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-row" }, /* @__PURE__ */ React.createElement("strong", { title: a.name }, a.name), peerBadge(a, result)), /* @__PURE__ */ React.createElement("span", null, a.url), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions" }, action("test", () => run({ action: "test", value: { id: a.id } })), action("edit", () => change(a.id)), action("remove", () => setPendingDelete((current) => current ?? a)))));
+        }), /* @__PURE__ */ React.createElement("h3", null, t("inbound")), /* @__PURE__ */ React.createElement("section", null, editing === "server" ? editor(data.server, true) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-row" }, /* @__PURE__ */ React.createElement("strong", { title: data.server.name }, data.server.name), /* @__PURE__ */ React.createElement(
+          Tag,
+          {
+            className: "a2a-badge",
+            tone: !data.server.enabled ? "neutral" : data.online ? "success" : "warning"
+          },
+          t(!data.server.enabled ? "serverDisabled" : data.online ? "online" : "offline")
+        )), /* @__PURE__ */ React.createElement("span", null, t("mode"), " \xB7 ", t(knownMode(data.server.mode) ? data.server.mode : "unknownMode")), data.server.mode !== "safe" && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), /* @__PURE__ */ React.createElement("span", null, t("last"), " \xB7", " ", data.lastInbound ? `${data.lastInbound.address} \xB7 ${new Date(data.lastInbound.at).toLocaleString(language)}` : t("never")), data.startupError && /* @__PURE__ */ React.createElement("div", { className: "a2a-alert" }, t(errorKey(data.startupError))), data.online && ["cardUrl", "rpcUrl"].map(
           (key) => data.server[key] && /* @__PURE__ */ React.createElement("div", { className: "a2a-endpoint", key: data.server[key] }, /* @__PURE__ */ React.createElement("span", null, t(key)), /* @__PURE__ */ React.createElement(CopyValue, { label: key, value: data.server[key], t }))
-        ), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions" }, action("edit", () => change("server"))))), selected && /* @__PURE__ */ React.createElement(Details, { peer: selected, result: results[selected.id], t, close })));
+        ), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions" }, action("edit", () => change("server"))))), pendingDelete && data.agents.includes(pendingDelete) && /* @__PURE__ */ React.createElement(
+          Modal,
+          {
+            open: true,
+            title: t("confirm"),
+            tone: "warning",
+            closeLabel: t("close"),
+            onClose: () => setPendingDelete(null),
+            className: "a2a-confirm",
+            footer: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Button, { variant: "outline", "data-modal-autofocus": true, onClick: () => setPendingDelete(null) }, t("cancel")), /* @__PURE__ */ React.createElement(
+              Button,
+              {
+                variant: "outline",
+                className: "a2a-danger",
+                icon: /* @__PURE__ */ React.createElement(IconTrashOutlineRegular, null),
+                disabled,
+                onClick: () => run({ action: "delete", value: { id: pendingDelete.id } })
+              },
+              t("remove")
+            ))
+          },
+          /* @__PURE__ */ React.createElement("div", { className: "a2a-confirm-peer" }, /* @__PURE__ */ React.createElement("strong", null, pendingDelete.name), /* @__PURE__ */ React.createElement("div", null, pendingDelete.url))
+        ), selected && /* @__PURE__ */ React.createElement(Details, { peer: selected, result: results[selected.id], t, close })));
       }
       return {
         inject: ["slots", "locale"],
