@@ -195,7 +195,7 @@
   };
 
   // src/client/styles.css
-  var styles_default = ".wc-a2a {\n  --a2a-action-width: 144px;\n  --line: var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent));\n  --danger: var(--dsw-alias-state-error-primary, color-mix(in srgb, #ed4040 72%, currentColor));\n  container-type: inline-size;\n  width: 100%;\n  color: var(--dsw-alias-label-primary, inherit);\n  font-size: 14px;\n  line-height: 1.5;\n  overflow-wrap: anywhere;\n}\n.wc-a2a:lang(zh) { --a2a-action-width: 104px; }\n.wc-a2a, .wc-a2a section, .wc-a2a fieldset, .wc-a2a .a2a-field { display: flex; flex-direction: column; gap: 12px; min-width: 0; }\n.wc-a2a section { border-radius: var(--dsw-radius-md, 12px); gap: 6px; }\n.wc-a2a h3 { font-size: 14px; line-height: 20px; margin: 0; font-weight: 600; }\n.wc-a2a > h3 { margin-top: 12px; }\n.wc-a2a .a2a-drawer h3 { font-size: 16px; line-height: 1.5; font-weight: 600; }\n.wc-a2a .a2a-row, .wc-a2a .a2a-actions { display: flex; flex-flow: row wrap; gap: 12px; align-items: center; }\n.wc-a2a .a2a-row { justify-content: space-between; }\n.wc-a2a .a2a-actions { justify-content: flex-end; scroll-margin-block: 16px; }\n.wc-a2a .a2a-toolbar .a2a-actions { margin-left: auto; }\n.wc-a2a .a2a-actions button, .wc-a2a .a2a-token-row button, .wc-a2a .a2a-copy button {\n  width: var(--a2a-action-width);\n  max-width: 100%;\n  height: 34px;\n  padding-inline: 6px;\n  border-radius: var(--dsw-radius-lg, 16px);\n  font-size: 13px;\n  white-space: nowrap;\n}\n/* Paint the native outline at the field edge, not inside a transparent border. */\n.wc-a2a .a2a-outline {\n  border-color: var(--dsh-button-outline-color, var(--dsw-alias-border-l3));\n  box-shadow: none;\n}\n.wc-a2a fieldset { border: 0; padding: 4px 0 0; margin: 0; gap: 16px; }\n.wc-a2a fieldset > span { line-height: 20px; }\n.wc-a2a .a2a-field, .wc-a2a .a2a-token { gap: 6px; font-size: 13px; line-height: 20px; font-weight: 500; }\n.wc-a2a .a2a-grid { display: grid; grid-template-columns: minmax(0, 1fr) var(--a2a-action-width); gap: 12px; align-items: end; }\n.wc-a2a .a2a-input, .wc-a2a select, .wc-a2a textarea {\n  box-sizing: border-box;\n  min-width: 0;\n  width: 100%;\n  height: 34px;\n  padding-inline: 10px;\n  border-radius: var(--dsw-radius-lg, 16px);\n}\n.wc-a2a .a2a-input input { padding-inline: 0; }\n.wc-a2a select, .wc-a2a textarea {\n  font: inherit;\n  font-size: 14px;\n  color: inherit;\n  border: 1px solid var(--line);\n  background: var(--dsw-alias-bg-layer-1, transparent);\n  padding-block: 7px;\n}\n.wc-a2a .a2a-select { position: relative; display: flex; min-width: 0; }\n.wc-a2a .a2a-select select {\n  appearance: none;\n  padding-inline: 11px 32px;\n  text-overflow: ellipsis;\n}\n.wc-a2a .a2a-select-arrow {\n  position: absolute;\n  inset-inline-end: 9px;\n  top: 50%;\n  transform: translateY(-50%);\n  pointer-events: none;\n}\n@media (forced-colors: active) {\n  .wc-a2a .a2a-select select { appearance: auto; padding-inline: 7px; }\n  .wc-a2a .a2a-select-arrow { display: none; }\n}\n.wc-a2a textarea { height: auto; resize: vertical; }\n.wc-a2a section > span:not(.a2a-warning), .wc-a2a fieldset > span:not(.a2a-warning),\n.wc-a2a .a2a-endpoint > span, .wc-a2a .a2a-identity > span, .wc-a2a .a2a-env > span,\n.wc-a2a .a2a-scroll h4 span, .wc-a2a code { color: var(--dsw-alias-label-secondary, #818996); font-size: 13px; }\n.wc-a2a .a2a-alert, .wc-a2a .a2a-danger { color: var(--danger); }\n.wc-a2a .a2a-warning {\n  background: color-mix(in srgb, #e5a323 12%, transparent);\n  color: color-mix(in srgb, #ed9d10 56%, currentColor);\n  padding: 8px 10px;\n  border-radius: 8px;\n}\n.wc-a2a .a2a-actions .a2a-alert { flex: 1 1 200px; font-size: 13px; }\n.wc-a2a summary {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 32px;\n  cursor: pointer;\n  list-style: none;\n  font-size: 13px;\n  line-height: 20px;\n}\n.wc-a2a summary::after {\n  content: '';\n  width: 6px;\n  height: 6px;\n  border: solid currentColor;\n  border-width: 0 1.5px 1.5px 0;\n  transform: rotate(45deg) translate(-1px, -1px);\n}\n.wc-a2a details[open] > summary::after { transform: rotate(225deg); }\n.wc-a2a .a2a-env { color: var(--dsw-alias-label-secondary, inherit); }\n.wc-a2a .a2a-fields { display: grid; gap: 12px; margin-top: 12px; grid-template-columns: minmax(0, 1fr); }\n.wc-a2a .a2a-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }\n.wc-a2a .a2a-copy code { color: inherit; user-select: all; }\n.wc-a2a .a2a-copy .a2a-alert { grid-column: 1 / -1; }\n.wc-a2a .a2a-env .a2a-copy { margin-block: 8px; }\n.wc-a2a .a2a-env code {\n  white-space: nowrap;\n  overflow-wrap: normal;\n  word-break: normal;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wc-a2a .a2a-token { display: grid; grid-template-columns: minmax(0, 1fr); }\n.wc-a2a .a2a-token-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; align-items: center; min-width: 0; }\n/* Wrap Clear before it squeezes the saved-token hint. */\n.wc-a2a .a2a-secret { flex: 1 1 200px; }\n.wc-a2a .a2a-token-row button { flex: none; }\n.wc-a2a .a2a-endpoint { padding-top: 6px; }\n@container (max-width: 390px) { .wc-a2a .a2a-grid { grid-template-columns: 1fr; } }\n\n/* The test result replaces the state in the same line, even for long aliases. */\n.wc-a2a section > .a2a-row { flex-wrap: nowrap; }\n.wc-a2a section > .a2a-row strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n.wc-a2a .a2a-badge { flex: none; max-width: 68%; }\n.wc-a2a .a2a-badge > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.wc-a2a .a2a-badge > svg { flex: none; }\n.wc-a2a .a2a-badge.a2a-up {\n  color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #169760) 57%, var(--dsw-alias-label-primary, CanvasText));\n}\n.wc-a2a .a2a-badge.a2a-alert, .wc-a2a .a2a-drawer .a2a-alert {\n  color: color-mix(in srgb, var(--danger) 68%, var(--dsw-alias-label-primary, CanvasText));\n}\n.a2a-confirm { max-height: 100%; overflow: auto; }\n.a2a-confirm .a2a-danger { color: var(--dsw-alias-state-error-primary); }\n.a2a-confirm-peer { overflow-wrap: anywhere; max-height: 36dvh; overflow: auto; }\n.wc-a2a .a2a-drawer {\n  position: fixed;\n  inset: 0 0 0 auto;\n  width: min(424px, 100vw - 24px);\n  height: 100%;\n  max-width: none;\n  max-height: 100dvh;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  color: inherit;\n  background: var(--dsw-alias-bg-layer-2, Canvas);\n  box-shadow: -8px 0 36px #0002;\n  overflow: hidden;\n}\n.wc-a2a .a2a-drawer::backdrop { background: rgb(0 0 0 / 28%); }\n.wc-a2a .a2a-panel { display: flex; flex-direction: column; height: 100%; }\n.wc-a2a .a2a-panel > .a2a-row {\n  padding: 16px 20px;\n  margin: 0;\n  border-bottom: 1px solid var(--line);\n}\n.wc-a2a .a2a-scroll {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 20px;\n  padding: 20px 20px max(24px, env(safe-area-inset-bottom));\n  overflow-y: auto;\n  overscroll-behavior: contain;\n}\n.wc-a2a .a2a-identity { display: grid; gap: 4px; }\n.wc-a2a .a2a-identity strong { font-size: 17px; }\n.wc-a2a .a2a-scroll p { margin: 0; white-space: pre-wrap; }\n.wc-a2a .a2a-scroll h4 { margin: 0 0 10px; font-size: 14px; }\n.wc-a2a .a2a-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }\n.wc-a2a .a2a-tags li {\n  box-sizing: border-box;\n  max-width: 100%;\n  white-space: nowrap;\n  overflow-wrap: normal;\n  word-break: normal;\n  overflow-x: auto;\n}\n";
+  var styles_default = ".wc-a2a {\n  --a2a-action-width: 144px;\n  --line: var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent));\n  --danger: var(--dsw-alias-state-error-primary, color-mix(in srgb, #ed4040 72%, currentColor));\n  container-type: inline-size;\n  width: 100%;\n  color: var(--dsw-alias-label-primary, inherit);\n  font-size: 14px;\n  line-height: 1.5;\n  overflow-wrap: anywhere;\n}\n.wc-a2a:lang(zh) { --a2a-action-width: 104px; }\n.wc-a2a, .wc-a2a section, .wc-a2a fieldset, .wc-a2a .a2a-field { display: flex; flex-direction: column; gap: 12px; min-width: 0; }\n.wc-a2a section { border-radius: var(--dsw-radius-md, 12px); gap: 6px; }\n.wc-a2a h3 { font-size: 14px; line-height: 20px; margin: 0; font-weight: 600; }\n.wc-a2a > h3 { margin-top: 12px; }\n.wc-a2a .a2a-drawer h3 { font-size: 16px; line-height: 1.5; font-weight: 600; }\n.wc-a2a .a2a-row, .wc-a2a .a2a-actions { display: flex; flex-flow: row wrap; gap: 12px; align-items: center; }\n.wc-a2a .a2a-row { justify-content: space-between; }\n.wc-a2a .a2a-actions { justify-content: flex-end; scroll-margin-block: 16px; }\n.wc-a2a .a2a-toolbar .a2a-actions { margin-left: auto; }\n.wc-a2a .a2a-actions button, .wc-a2a .a2a-token-row button, .wc-a2a .a2a-copy button {\n  width: var(--a2a-action-width);\n  max-width: 100%;\n  height: 34px;\n  padding-inline: 6px;\n  border-radius: var(--dsw-radius-lg, 16px);\n  font-size: 13px;\n  white-space: nowrap;\n}\n/* Paint the native outline at the field edge, not inside a transparent border. */\n.wc-a2a .a2a-outline {\n  border-color: var(--dsh-button-outline-color, var(--dsw-alias-border-l3));\n  box-shadow: none;\n}\n.wc-a2a fieldset { border: 0; padding: 4px 0 0; margin: 0; gap: 16px; }\n.wc-a2a fieldset > span { line-height: 20px; }\n.wc-a2a .a2a-field, .wc-a2a .a2a-token { gap: 6px; font-size: 13px; line-height: 20px; font-weight: 500; }\n.wc-a2a .a2a-grid { display: grid; grid-template-columns: minmax(0, 1fr) var(--a2a-action-width); gap: 12px; align-items: end; }\n.wc-a2a .a2a-model-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }\n.wc-a2a .a2a-input, .wc-a2a .a2a-mode, .wc-a2a textarea {\n  box-sizing: border-box;\n  min-width: 0;\n  width: 100%;\n  height: 34px;\n  padding-inline: 10px;\n  border-radius: var(--dsw-radius-lg, 16px);\n}\n.wc-a2a .a2a-input input { padding-inline: 0; }\n.wc-a2a .a2a-mode, .wc-a2a textarea {\n  font: inherit;\n  font-size: 14px;\n  color: inherit;\n  border: 1px solid var(--line);\n  background: var(--dsw-alias-bg-layer-1, transparent);\n  padding-block: 7px;\n}\n.wc-a2a .a2a-mode {\n  justify-content: space-between;\n  padding-inline: 11px 9px;\n  box-shadow: none;\n}\n.wc-a2a .a2a-select-arrow { flex: none; pointer-events: none; }\n.a2a-mode-options {\n  width: min(232px, 100vw - 32px);\n  max-height: min(68px, 50dvh);\n  overflow-y: auto;\n}\n.a2a-mode-options button {\n  display: flex;\n  width: 100%;\n  height: 34px;\n  padding-inline: 10px;\n  justify-content: space-between;\n  text-align: left;\n}\n.wc-a2a .a2a-mode span, .a2a-mode-options button span {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wc-a2a .a2a-mode:focus-visible, .a2a-mode-options button:focus-visible {\n  outline: 2px solid currentColor;\n  outline-offset: -2px;\n}\n@media (forced-colors: active) {\n  .wc-a2a .a2a-mode { border-color: ButtonText; }\n  .a2a-mode-options button:focus { outline: 2px solid Highlight; outline-offset: -2px; }\n}\n.wc-a2a textarea { height: auto; resize: vertical; }\n.wc-a2a section > span:not(.a2a-warning), .wc-a2a fieldset > span:not(.a2a-warning),\n.wc-a2a .a2a-endpoint > span, .wc-a2a .a2a-identity > span, .wc-a2a .a2a-env > span,\n.wc-a2a .a2a-scroll h4 span, .wc-a2a code { color: var(--dsw-alias-label-secondary, #818996); font-size: 13px; }\n.wc-a2a .a2a-alert, .wc-a2a .a2a-danger { color: var(--danger); }\n.wc-a2a .a2a-warning {\n  background: color-mix(in srgb, #e5a323 12%, transparent);\n  color: color-mix(in srgb, #ed9d10 56%, currentColor);\n  padding: 8px 10px;\n  border-radius: 8px;\n}\n.wc-a2a .a2a-actions .a2a-alert { flex: 1 1 200px; font-size: 13px; }\n.wc-a2a summary {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 32px;\n  cursor: pointer;\n  list-style: none;\n  font-size: 13px;\n  line-height: 20px;\n}\n.wc-a2a summary::after {\n  content: '';\n  width: 6px;\n  height: 6px;\n  border: solid currentColor;\n  border-width: 0 1.5px 1.5px 0;\n  transform: rotate(45deg) translate(-1px, -1px);\n}\n.wc-a2a details[open] > summary::after { transform: rotate(225deg); }\n.wc-a2a .a2a-env { color: var(--dsw-alias-label-secondary, inherit); }\n.wc-a2a .a2a-fields { display: grid; gap: 12px; margin-top: 12px; grid-template-columns: minmax(0, 1fr); }\n.wc-a2a .a2a-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }\n.wc-a2a .a2a-copy code { color: inherit; user-select: all; }\n.wc-a2a .a2a-copy .a2a-alert { grid-column: 1 / -1; }\n.wc-a2a .a2a-env .a2a-copy { margin-block: 8px; }\n.wc-a2a .a2a-env code {\n  white-space: nowrap;\n  overflow-wrap: normal;\n  word-break: normal;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wc-a2a .a2a-token { display: grid; grid-template-columns: minmax(0, 1fr); }\n.wc-a2a .a2a-token-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; align-items: center; min-width: 0; }\n/* Wrap Clear before it squeezes the saved-token hint. */\n.wc-a2a .a2a-secret { flex: 1 1 200px; }\n.wc-a2a .a2a-token-row button { flex: none; }\n.wc-a2a .a2a-endpoint { padding-top: 6px; }\n@container (max-width: 390px) { .wc-a2a .a2a-grid { grid-template-columns: 1fr; } }\n\n/* The test result replaces the state in the same line, even for long aliases. */\n.wc-a2a section > .a2a-row { flex-wrap: nowrap; }\n.wc-a2a section > .a2a-row strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n.wc-a2a .a2a-badge { flex: none; max-width: 68%; }\n.wc-a2a .a2a-badge > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.wc-a2a .a2a-badge > svg { flex: none; }\n.wc-a2a .a2a-badge.a2a-up {\n  color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #169760) 57%, var(--dsw-alias-label-primary, CanvasText));\n}\n.wc-a2a .a2a-badge.a2a-alert, .wc-a2a .a2a-drawer .a2a-alert {\n  color: color-mix(in srgb, var(--danger) 68%, var(--dsw-alias-label-primary, CanvasText));\n}\n.a2a-confirm { max-height: 100%; overflow: auto; }\n.a2a-confirm .a2a-danger { color: var(--dsw-alias-state-error-primary); }\n.a2a-confirm-peer { overflow-wrap: anywhere; max-height: 36dvh; overflow: auto; }\n.wc-a2a .a2a-drawer {\n  position: fixed;\n  inset: 0 0 0 auto;\n  width: min(424px, 100vw - 24px);\n  height: 100%;\n  max-width: none;\n  max-height: 100dvh;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  color: inherit;\n  background: var(--dsw-alias-bg-layer-2, Canvas);\n  box-shadow: -8px 0 36px #0002;\n  overflow: hidden;\n}\n.wc-a2a .a2a-drawer::backdrop { background: rgb(0 0 0 / 28%); }\n.wc-a2a .a2a-panel { display: flex; flex-direction: column; height: 100%; }\n.wc-a2a .a2a-panel > .a2a-row {\n  padding: 16px 20px;\n  margin: 0;\n  border-bottom: 1px solid var(--line);\n}\n.wc-a2a .a2a-scroll {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 20px;\n  padding: 20px 20px max(24px, env(safe-area-inset-bottom));\n  overflow-y: auto;\n  overscroll-behavior: contain;\n}\n.wc-a2a .a2a-identity { display: grid; gap: 4px; }\n.wc-a2a .a2a-identity strong { font-size: 17px; }\n.wc-a2a .a2a-scroll p { margin: 0; white-space: pre-wrap; }\n.wc-a2a .a2a-scroll h4 { margin: 0 0 10px; font-size: 14px; }\n.wc-a2a .a2a-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }\n.wc-a2a .a2a-tags li {\n  box-sizing: border-box;\n  max-width: 100%;\n  white-space: nowrap;\n  overflow-wrap: normal;\n  word-break: normal;\n  overflow-x: auto;\n}\n";
 
   // src/client/index.js
   var id = "@wuzicangjie/dsh-a2a";
@@ -222,8 +222,9 @@
     "invalidCard",
     "tooLarge"
   ]);
+  var permissionModes = ["safe", "full"];
   function knownMode(mode) {
-    return mode === "safe" || mode === "full";
+    return permissionModes.includes(mode);
   }
   function errorKey(code) {
     return errorKeys.has(code) ? code : "failed";
@@ -254,6 +255,7 @@
         Button,
         Checkbox,
         Input,
+        Menu,
         Modal,
         Tag,
         Tooltip,
@@ -327,6 +329,108 @@
           copyLabel
         ), feedback === "copyFailed" && /* @__PURE__ */ React.createElement("span", { role: "alert", className: "a2a-alert" }, t(feedback)));
       }
+      function Permissions({ mode, onChange, disabled, t }) {
+        const [open, setOpen] = useState(false);
+        const trigger = useRef(null);
+        const rows = useRef([]);
+        const id2 = React.useId();
+        const valid = knownMode(mode);
+        const value = t(valid ? mode : "unknownMode");
+        function close() {
+          setOpen(false);
+          trigger.current?.focus({ preventScroll: true });
+        }
+        function navigate(event, index) {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+          if (event.key === "Enter" && event.repeat) event.preventDefault();
+          if (event.currentTarget === trigger.current) {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              setOpen(true);
+            }
+            return;
+          }
+          if (event.key === "Tab") {
+            event.stopPropagation();
+            close();
+            return;
+          }
+          const count = permissionModes.length;
+          const next = {
+            ArrowDown: (index + 1) % count,
+            ArrowUp: (index + count - 1) % count,
+            Home: 0,
+            End: count - 1
+          }[event.key];
+          if (typeof next !== "number") return;
+          event.stopPropagation();
+          event.preventDefault();
+          rows.current[next]?.focus();
+        }
+        return /* @__PURE__ */ React.createElement("div", { className: "a2a-field" }, /* @__PURE__ */ React.createElement("label", { htmlFor: id2 }, t("mode")), !valid && /* @__PURE__ */ React.createElement(
+          "input",
+          {
+            hidden: true,
+            type: "checkbox",
+            required: true,
+            onInvalid: (event) => {
+              event.preventDefault();
+              trigger.current?.focus();
+            }
+          }
+        ), /* @__PURE__ */ React.createElement(
+          Menu,
+          {
+            open: open && !disabled,
+            portal: true,
+            autoFocus: false,
+            onClose: () => setOpen(false),
+            returnFocus: () => trigger.current,
+            anchor: /* @__PURE__ */ React.createElement(
+              Button,
+              {
+                id: id2,
+                ref: trigger,
+                type: "button",
+                variant: "outline",
+                className: "a2a-mode",
+                disabled,
+                "aria-label": `${t("mode")}: ${value}`,
+                "aria-invalid": !valid,
+                "aria-haspopup": "menu",
+                "aria-expanded": open && !disabled,
+                onKeyDown: navigate,
+                onClick: () => setOpen(!open)
+              },
+              /* @__PURE__ */ React.createElement("span", null, value),
+              /* @__PURE__ */ React.createElement(IconChevronDownOutlineRegular, { className: "a2a-select-arrow", size: 16, "aria-hidden": true })
+            )
+          },
+          /* @__PURE__ */ React.createElement("div", { role: "group", "aria-label": t("mode"), className: "a2a-mode-options" }, permissionModes.map((option, index) => /* @__PURE__ */ React.createElement(
+            Button,
+            {
+              key: option,
+              ref: (node) => {
+                rows.current[index] = node;
+              },
+              type: "button",
+              variant: "ghost",
+              role: "menuitemradio",
+              "aria-checked": option === mode,
+              autoFocus: valid ? option === mode : index === 0,
+              tabIndex: -1,
+              disabled,
+              onKeyDown: (event) => navigate(event, index),
+              onClick: () => {
+                if (option !== mode) onChange(option);
+                close();
+              }
+            },
+            /* @__PURE__ */ React.createElement("span", null, t(option)),
+            option === mode && /* @__PURE__ */ React.createElement(IconCheckOutlineRegular, { size: 14, "aria-hidden": true })
+          )))
+        ));
+      }
       function Editor({ entry, inbound = false, t, onSave, onCancel, busy, error }) {
         const [mode, setMode] = useState(knownMode(entry.mode) ? entry.mode : "");
         const [enabled, setEnabled] = useState(Boolean(entry.enabled));
@@ -385,7 +489,7 @@
             onChange: setEnabled,
             disabled: busy
           }
-        ), inbound ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("label", { className: "a2a-field" }, t("mode"), /* @__PURE__ */ React.createElement("span", { className: "a2a-select" }, /* @__PURE__ */ React.createElement("select", { required: true, value: mode, onChange: (e) => setMode(e.target.value) }, !knownMode(mode) && /* @__PURE__ */ React.createElement("option", { disabled: true, value: "" }, t("unknownMode")), /* @__PURE__ */ React.createElement("option", { value: "safe" }, t("safe")), /* @__PURE__ */ React.createElement("option", { value: "full" }, t("full"))), /* @__PURE__ */ React.createElement(IconChevronDownOutlineRegular, { className: "a2a-select-arrow", size: 16 }))), (mode !== "safe" || entry.mode !== "safe") && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), name, field("description")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-grid" }, name, timeout), field("url", { type: "url", required: true, placeholder: "https://agent.example.com" })), /* @__PURE__ */ React.createElement("div", { className: "a2a-token" }, /* @__PURE__ */ React.createElement("label", { htmlFor: tokenId }, t("token")), /* @__PURE__ */ React.createElement("div", { className: "a2a-token-row" }, /* @__PURE__ */ React.createElement(
+        ), inbound ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Permissions, { mode, onChange: setMode, disabled: busy, t }), (mode !== "safe" || entry.mode !== "safe") && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), name, field("description")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-grid" }, name, timeout), field("url", { type: "url", required: true, placeholder: "https://agent.example.com" })), /* @__PURE__ */ React.createElement("div", { className: "a2a-token" }, /* @__PURE__ */ React.createElement("label", { htmlFor: tokenId }, t("token")), /* @__PURE__ */ React.createElement("div", { className: "a2a-token-row" }, /* @__PURE__ */ React.createElement(
           Input,
           {
             className: "a2a-input a2a-secret",
@@ -424,7 +528,7 @@
             }
           },
           /* @__PURE__ */ React.createElement("summary", null, t("advanced")),
-          /* @__PURE__ */ React.createElement("div", { className: "a2a-fields" }, timeout, field("workspace"), /* @__PURE__ */ React.createElement("div", { className: "a2a-grid" }, field("provider", { placeholder: t("default") }), field("model", { placeholder: t("default") })), field("publicUrl", { type: "url", placeholder: t("default") }), /* @__PURE__ */ React.createElement("label", { className: "a2a-field" }, t("skills"), /* @__PURE__ */ React.createElement("textarea", { name: "skills", rows: "3", defaultValue: entry.skills.join("\n") })))
+          /* @__PURE__ */ React.createElement("div", { className: "a2a-fields" }, timeout, field("workspace"), /* @__PURE__ */ React.createElement("div", { className: "a2a-grid a2a-model-pair" }, field("provider", { placeholder: t("default") }), field("model", { placeholder: t("default") })), field("publicUrl", { type: "url", placeholder: t("default") }), /* @__PURE__ */ React.createElement("label", { className: "a2a-field" }, t("skills"), /* @__PURE__ */ React.createElement("textarea", { name: "skills", rows: "3", defaultValue: entry.skills.join("\n") })))
         ), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions", ref: actions }, error && /* @__PURE__ */ React.createElement("div", { className: "a2a-alert", role: "alert" }, t(error)), /* @__PURE__ */ React.createElement(Button, { size: "sm", variant: "outline", className: "a2a-outline", type: "button", onClick: onCancel }, t("cancel")), /* @__PURE__ */ React.createElement(
           Button,
           {

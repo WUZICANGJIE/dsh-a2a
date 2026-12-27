@@ -30,7 +30,10 @@ const primitives = {
       return false
     }
   },
-  IconCheckOutlineRegular: () => h('svg'),
+  Menu: ({ open, anchor, portal, children }) => h(React.Fragment, null, anchor,
+    open && portal && createPortal(h('div', { role: 'menu' }, children), document.body),
+  ),
+  IconCheckOutlineRegular: ({ size }) => h('svg', { width: size }),
   IconChevronDownOutlineRegular: ({ size, className }) =>
     h('svg', { width: size, height: size, className, 'aria-hidden': true, 'data-icon': 'dsw-icon-chevron-down-outline-regular' }),
   IconChevronRightOutlineRegular: () => h('svg'),
@@ -234,12 +237,10 @@ test('packed bundle settings: both languages, write-only token and preview', asy
       .filter(b => b.textContent === (zh ? '编辑' : 'Edit'))
       .at(-1)
     await act(async () => editServer.click())
-    const mode = document.querySelector('select')
-    assert.equal(mode.value, 'safe')
-    await act(async () => {
-      mode.value = 'full'
-      mode.dispatchEvent(new window.Event('change', { bubbles: true }))
-    })
+    const mode = permissionButton()
+    assert.equal(mode.textContent, zh ? '安全 · 只读' : 'Safe · read only')
+    await act(async () => mode.click())
+    await act(async () => permissionRows()[1].click())
     assert.match(document.body.textContent, zh ? /本机工具/ : /local tools/)
     document.querySelector('textarea').value = 'Summarize\nReview'
     const toggle = document.querySelector('form input[type=checkbox]')
@@ -260,16 +261,29 @@ test('packed bundle settings: both languages, write-only token and preview', asy
         b => b.textContent === (zh ? '编辑' : 'Edit'),
       )
       await act(async () => edit.at(-1).click())
-      const select = document.querySelector('select')
-      assert.equal(select.value, full ? 'full' : '')
+      const trigger = permissionButton()
+      assert.match(trigger.textContent, full ? /Full|完整/ : /Unknown permission mode|权限模式未知/)
       assert.match(document.body.textContent, warning)
       assert.equal(button(zh ? '保存' : 'Save').disabled, !full)
+      assert.equal(trigger.form.checkValidity(), full)
       if (!full) {
-        await act(async () => {
-          select.value = 'safe'
-          select.dispatchEvent(new window.Event('change', { bubbles: true }))
-        })
+        // Chromium excludes readonly controls from constraint validation, even checkboxes.
+        assert.ok(!trigger.form.querySelector('[required][readonly]'))
+        const count = calls.length
+        await act(async () => trigger.form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
+        await act(async () => trigger.click())
+        assert.deepEqual(permissionRows().map(row => row.getAttribute('aria-checked')), ['false', 'false'])
+        assert.ok(document.activeElement === permissionRows()[0])
+        await pressPermissionKey('End')
+        await pressPermissionKey('Tab')
+        assert.ok(!trigger.form.checkValidity())
+        assert.equal(calls.length, count)
+        await act(async () => trigger.click())
+        await act(async () => permissionRows()[0].click())
+        assert.ok(trigger.form.checkValidity())
         assert.equal(button(zh ? '保存' : 'Save').disabled, false)
+        assert.match(document.body.textContent, warning)
+        assert.equal(calls.length, count)
       }
       await act(async () => button(zh ? '取消' : 'Cancel').click())
     }
@@ -335,27 +349,81 @@ const buttons = text => [...document.querySelectorAll('button')].filter(b => b.t
 const click = (text, index = 0) => act(async () => buttons(text).at(index).click())
 const field = name => document.querySelector(`[name="${name}"]`)
 
-test('permissions stays a required native select beneath a decorative DSH chevron', async t => {
+const permissionButton = () => document.querySelector('form button[aria-haspopup="menu"]')
+const permissionRows = () => [...document.querySelectorAll('[role=menuitemradio]')]
+const pressPermissionKey = (key, shiftKey = false) => act(async () => {
+  const event = new window.KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true })
+  document.activeElement.dispatchEvent(event)
+  assert.equal(event.defaultPrevented, key !== 'Tab')
+})
+
+test('permissions menu keeps keyboard navigation separate from confirmation and submission', async t => {
   const { root, calls, setLanguage } = await panel(t)
   await click('Edit', -1)
-  const select = document.querySelector('select')
-  assert.ok(select.required && select.checkValidity())
-  const arrow = select.labels[0].querySelector('[data-icon="dsw-icon-chevron-down-outline-regular"]')
+  const trigger = permissionButton()
+  assert.ok(trigger, 'expected a menu button for inbound permissions')
+  assert.equal(trigger.type, 'button')
+  assert.ok(trigger.form.checkValidity())
+  assert.equal(trigger.getAttribute('aria-label'), 'Permissions: Safe · read only')
+  const arrow = trigger.querySelector('[data-icon="dsw-icon-chevron-down-outline-regular"]')
   assert.ok(arrow, 'expected the official dropdown arrow')
   assert.equal(arrow.getAttribute('width'), '16')
   assert.equal(arrow.getAttribute('aria-hidden'), 'true')
   assert.equal(window.getComputedStyle(arrow).pointerEvents, 'none')
-  assert.equal(window.getComputedStyle(select).appearance, 'none')
-  select.focus()
-  await act(async () => {
-    select.value = 'full'
-    select.dispatchEvent(new window.Event('change', { bubbles: true }))
-  })
+  field('provider').value = 'draft'
+  field('token').value = 'unsaved'
+  for (const shift of [false, true]) {
+    trigger.focus()
+    await pressPermissionKey(shift ? 'ArrowUp' : 'ArrowDown')
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true')
+    assert.ok(document.querySelector('[role=menu] [role=group][aria-label="Permissions"]'))
+    const [safe, full] = permissionRows()
+    assert.ok(document.activeElement === safe)
+    assert.equal(safe.querySelector('svg').getAttribute('width'), '14')
+    assert.ok(permissionRows().every(row => row.tabIndex === -1 && row.type === 'button' && row.dataset.variant === 'ghost'))
+    const heldEnter = new window.KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })
+    safe.dispatchEvent(heldEnter)
+    assert.ok(heldEnter.defaultPrevented, 'a held Enter must not confirm on opening')
+    await pressPermissionKey('ArrowUp')
+    assert.ok(document.activeElement === full)
+    await pressPermissionKey('ArrowDown')
+    assert.ok(document.activeElement === safe)
+    await pressPermissionKey('End')
+    assert.ok(document.activeElement === full)
+    assert.deepEqual(permissionRows().map(row => row.getAttribute('aria-checked')), ['true', 'false'])
+    await pressPermissionKey('Tab', shift)
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+    assert.equal(trigger.textContent, 'Safe · read only')
+    assert.ok(!document.querySelector('.a2a-warning'))
+  }
+  await act(async () => trigger.click())
+  await act(async () => permissionRows()[1].click())
   await setLanguage('zh')
-  assert.ok(document.activeElement === select)
-  assert.equal(select.value, 'full')
+  assert.ok(document.activeElement === trigger)
+  assert.equal(trigger.getAttribute('aria-label'), '权限模式: 完整 · 禁用 A2A 和派生工具')
   assert.ok(document.querySelector('.a2a-warning'))
+  await act(async () => trigger.click())
+  assert.ok(document.activeElement === permissionRows()[1])
+  await pressPermissionKey('Home')
+  assert.ok(document.activeElement === permissionRows()[0])
+  assert.equal(field('provider').value, 'draft')
+  assert.equal(field('token').value, 'unsaved')
   assert.deepEqual(calls.map(call => call.action), ['get'])
+  await act(async () => root.unmount())
+})
+
+test('only provider and model split their row equally', async t => {
+  const { root } = await panel(t)
+  await click('Add connection')
+  const outbound = field('name').closest('.a2a-grid')
+  assert.ok(outbound.contains(field('timeout')))
+  assert.equal(window.getComputedStyle(outbound).gridTemplateColumns, 'minmax(0, 1fr) var(--a2a-action-width)')
+  await click('Cancel')
+  await click('Edit', -1)
+  const pair = field('provider').closest('.a2a-grid')
+  assert.deepEqual([...pair.querySelectorAll('input')].map(input => input.name), ['provider', 'model'])
+  assert.equal(window.getComputedStyle(pair).gap, '12px')
+  assert.equal(window.getComputedStyle(pair).gridTemplateColumns, 'repeat(2, minmax(0, 1fr))')
   await act(async () => root.unmount())
 })
 

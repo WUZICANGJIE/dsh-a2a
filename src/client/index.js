@@ -26,8 +26,9 @@ const errorKeys = new Set([
   'invalidCard',
   'tooLarge',
 ])
+const permissionModes = ['safe', 'full']
 function knownMode(mode) {
-  return mode === 'safe' || mode === 'full'
+  return permissionModes.includes(mode)
 }
 function errorKey(code) {
   return errorKeys.has(code) ? code : 'failed'
@@ -57,7 +58,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const {
-      Button, Checkbox, Input, Modal, Tag, Tooltip, writeClipboard,
+      Button, Checkbox, Input, Menu, Modal, Tag, Tooltip, writeClipboard,
       IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
       IconCopyOutlineRegular, IconEditOutlineRegular, IconLinkOutlineRegular, IconPlusOutlineRegular,
       IconRefreshOutlineRegular, IconSaveOutlineRegular, IconTrashOutlineRegular,
@@ -123,6 +124,113 @@ window.__ModuleLoader__.load({
               {t(feedback)}
             </span>
           )}
+        </div>
+      )
+    }
+    function Permissions({ mode, onChange, disabled, t }) {
+      const [open, setOpen] = useState(false)
+      const trigger = useRef(null)
+      const rows = useRef([])
+      const id = React.useId()
+      const valid = knownMode(mode)
+      const value = t(valid ? mode : 'unknownMode')
+      function close() {
+        setOpen(false)
+        trigger.current?.focus({ preventScroll: true })
+      }
+      function navigate(event, index) {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
+        if (event.key === 'Enter' && event.repeat) event.preventDefault()
+        if (event.currentTarget === trigger.current) {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            setOpen(true)
+          }
+          return
+        }
+        if (event.key === 'Tab') {
+          // Menu normally confirms on Tab. Leave from the trigger in native form order instead.
+          event.stopPropagation()
+          close()
+          return
+        }
+        const count = permissionModes.length
+        const next = {
+          ArrowDown: (index + 1) % count,
+          ArrowUp: (index + count - 1) % count,
+          Home: 0,
+          End: count - 1,
+        }[event.key]
+        if (typeof next !== 'number') return
+        event.stopPropagation()
+        event.preventDefault()
+        rows.current[next]?.focus()
+      }
+      return (
+        <div className="a2a-field">
+          <label htmlFor={id}>{t('mode')}</label>
+          {/* Buttons do not participate in native form validation. Keep an unknown mode invalid. */}
+          {!valid && (
+            <input
+              hidden
+              type="checkbox"
+              required
+              onInvalid={event => {
+                event.preventDefault()
+                trigger.current?.focus()
+              }}
+            />
+          )}
+          <Menu
+            open={open && !disabled}
+            portal
+            autoFocus={false}
+            onClose={() => setOpen(false)}
+            returnFocus={() => trigger.current}
+            anchor={
+              <Button
+                id={id}
+                ref={trigger}
+                type="button"
+                variant="outline"
+                className="a2a-mode"
+                disabled={disabled}
+                aria-label={`${t('mode')}: ${value}`}
+                aria-invalid={!valid}
+                aria-haspopup="menu"
+                aria-expanded={open && !disabled}
+                onKeyDown={navigate}
+                onClick={() => setOpen(!open)}
+              >
+                <span>{value}</span>
+                <IconChevronDownOutlineRegular className="a2a-select-arrow" size={16} aria-hidden />
+              </Button>
+            }
+          >
+            <div role="group" aria-label={t('mode')} className="a2a-mode-options">
+              {permissionModes.map((option, index) => (
+                <Button
+                  key={option}
+                  ref={node => { rows.current[index] = node }}
+                  type="button"
+                  variant="ghost"
+                  role="menuitemradio"
+                  aria-checked={option === mode}
+                  autoFocus={valid ? option === mode : index === 0}
+                  tabIndex={-1}
+                  disabled={disabled}
+                  onKeyDown={event => navigate(event, index)}
+                  onClick={() => {
+                    if (option !== mode) onChange(option)
+                    close()
+                  }}
+                >
+                  <span>{t(option)}</span>
+                  {option === mode && <IconCheckOutlineRegular size={14} aria-hidden />}
+                </Button>
+              ))}
+            </div>
+          </Menu>
         </div>
       )
     }
@@ -202,21 +310,7 @@ window.__ModuleLoader__.load({
             />
             {inbound ? (
               <>
-                <label className="a2a-field">
-                  {t('mode')}
-                  <span className="a2a-select">
-                    <select required value={mode} onChange={e => setMode(e.target.value)}>
-                      {!knownMode(mode) && (
-                        <option disabled value="">
-                          {t('unknownMode')}
-                        </option>
-                      )}
-                      <option value="safe">{t('safe')}</option>
-                      <option value="full">{t('full')}</option>
-                    </select>
-                    <IconChevronDownOutlineRegular className="a2a-select-arrow" size={16} />
-                  </span>
-                </label>
+                <Permissions mode={mode} onChange={setMode} disabled={busy} t={t} />
                 {(mode !== 'safe' || entry.mode !== 'safe') && (
                   <span className="a2a-warning">{t('fullWarning')}</span>
                 )}
@@ -286,7 +380,7 @@ window.__ModuleLoader__.load({
                 <div className="a2a-fields">
                   {timeout}
                   {field('workspace')}
-                  <div className="a2a-grid">
+                  <div className="a2a-grid a2a-model-pair">
                     {field('provider', { placeholder: t('default') })}
                     {field('model', { placeholder: t('default') })}
                   </div>
