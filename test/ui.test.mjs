@@ -737,6 +737,21 @@ test('English and Chinese locale files have identical keys and no empty labels',
   }
 })
 
+test('outbound rows reserve the native small result button height before and after testing', async t => {
+  const { root, state } = await panel(t)
+  const heights = () => [...document.querySelectorAll('section > .a2a-row')]
+    .map(row => window.getComputedStyle(row).minHeight)
+  const inbound = heights().at(-1)
+  assert.notEqual(inbound, '28px', 'the inbound tag needs no result button space')
+  assert.deepEqual(heights(), ['28px', '28px', inbound])
+  await click('Test connection')
+  assert.deepEqual(heights(), ['28px', '28px', inbound])
+  state.error = 'cardHttp'
+  await click('Test connection')
+  assert.deepEqual(heights(), ['28px', '28px', inbound])
+  await act(async () => root.unmount())
+})
+
 test('tests update only the badge; cached success and failure open on demand without fetching', async t => {
   const { root, calls, state } = await panel(t)
   const sections = document.querySelectorAll('section')

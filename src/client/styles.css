@@ -141,6 +141,8 @@
 
 /* The test result replaces the state in the same line, even for long aliases. */
 .wc-a2a section > .a2a-row { flex-wrap: nowrap; }
+/* Reserve the small result button's height for peers, not the final inbound section. */
+.wc-a2a section:not(:last-of-type) > .a2a-row { min-height: 28px; }
 .wc-a2a section > .a2a-row strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wc-a2a .a2a-badge { flex: none; max-width: 68%; }
 .wc-a2a .a2a-badge > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
