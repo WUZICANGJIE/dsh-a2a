@@ -21,7 +21,23 @@ const primitives = {
       type: 'checkbox', checked, disabled, onChange: event => onChange(event.target.checked),
     }), label),
   Tag: ({ tone, className, children }) => h('span', { 'data-tone': tone, className }, children),
-  Tooltip: ({ label, children }) => React.cloneElement(children, { 'data-tooltip': label }),
+  Tooltip({ label, openOnClick, portal, disabled, children }) {
+    // DSH associates the open bubble with its anchor and clears the pin when disabled.
+    const id = React.useId()
+    const [pinned, setPinned] = React.useState(false)
+    React.useEffect(() => { if (disabled) setPinned(false) }, [disabled])
+    const anchor = React.cloneElement(children, {
+      'data-tooltip': label, 'data-open-on-click': openOnClick, 'data-portal': portal,
+      'aria-describedby': pinned ? id : undefined,
+      onClick(event) {
+        children.props.onClick?.(event)
+        if (openOnClick && !disabled) setPinned(!pinned)
+      },
+    })
+    return h(React.Fragment, null, anchor,
+      pinned && portal && createPortal(h('span', { id, role: 'tooltip' }, label), document.body),
+    )
+  },
   async writeClipboard(value) {
     try {
       await window.navigator.clipboard.writeText(value)
@@ -30,8 +46,11 @@ const primitives = {
       return false
     }
   },
-  Menu: ({ open, anchor, portal, children }) => h(React.Fragment, null, anchor,
-    open && portal && createPortal(h('div', { role: 'menu' }, children), document.body),
+  Menu: ({ open, anchor, portal, minWidthFromAnchor, listClassName, children }) => h(React.Fragment, null, anchor,
+    open && portal && createPortal(h('div', {
+      role: 'menu', className: listClassName,
+      'data-match-anchor-width': minWidthFromAnchor ? '' : undefined,
+    }, children), document.body),
   ),
   IconCheckOutlineRegular: ({ size }) => h('svg', { width: size }),
   IconChevronDownOutlineRegular: ({ size, className }) =>
@@ -40,6 +59,7 @@ const primitives = {
   IconCloseOutlineRegular: () => h('svg'),
   IconCopyOutlineRegular: () => h('svg'),
   IconEditOutlineRegular: () => h('svg'),
+  IconInfoOutlineRegular: ({ size, ...props }) => h('svg', { width: size, 'data-icon': 'info', ...props }),
   IconLinkOutlineRegular: () => h('svg'),
   IconPlusOutlineRegular: () => h('svg'),
   IconRefreshOutlineRegular: () => h('svg'),
@@ -241,7 +261,8 @@ test('packed bundle settings: both languages, write-only token and preview', asy
     assert.equal(mode.textContent, zh ? '安全 · 只读' : 'Safe · read only')
     await act(async () => mode.click())
     await act(async () => permissionRows()[1].click())
-    assert.match(document.body.textContent, zh ? /本机工具/ : /local tools/)
+    assert.ok(permissionHint(), 'choosing full must expose the help button')
+    assert.match(permissionHint().dataset.tooltip, zh ? /本机工具/ : /local tools/)
     document.querySelector('textarea').value = 'Summarize\nReview'
     const toggle = document.querySelector('form input[type=checkbox]')
     await act(async () => toggle.click())
@@ -255,15 +276,23 @@ test('packed bundle settings: both languages, write-only token and preview', asy
       const full = serverMode === 'full'
       await act(async () => button(zh ? '刷新' : 'Refresh').click())
       const warning = zh ? /本机工具/ : /local tools/
-      assert.match(document.body.textContent, warning)
-      if (!full) assert.match(document.body.textContent, zh ? /权限模式未知/ : /Unknown permission mode/)
+      if (full) {
+        assert.ok(!document.querySelector('.a2a-warning'))
+        assert.ok(button(zh ? '完整' : 'Full'))
+      } else {
+        assert.match(document.body.textContent, zh ? /权限模式未知/ : /Unknown permission mode/)
+        assert.match(document.querySelector('.a2a-warning').textContent, warning)
+        assert.ok(!document.querySelector('button[data-open-on-click]'))
+      }
       const edit = [...document.querySelectorAll('button')].filter(
         b => b.textContent === (zh ? '编辑' : 'Edit'),
       )
       await act(async () => edit.at(-1).click())
       const trigger = permissionButton()
       assert.match(trigger.textContent, full ? /Full|完整/ : /Unknown permission mode|权限模式未知/)
-      assert.match(document.body.textContent, warning)
+      assert.equal(Boolean(permissionHint()), full)
+      if (full) assert.ok(!trigger.form.querySelector('.a2a-warning'))
+      else assert.match(trigger.form.querySelector('.a2a-warning').textContent, warning)
       assert.equal(button(zh ? '保存' : 'Save').disabled, !full)
       assert.equal(trigger.form.checkValidity(), full)
       if (!full) {
@@ -273,6 +302,7 @@ test('packed bundle settings: both languages, write-only token and preview', asy
         await act(async () => trigger.form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
         await act(async () => trigger.click())
         assert.deepEqual(permissionRows().map(row => row.getAttribute('aria-checked')), ['false', 'false'])
+        assert.ok(permissionRows()[1].querySelector('small'), 'unknown mode still explains the full option')
         assert.ok(document.activeElement === permissionRows()[0])
         await pressPermissionKey('End')
         await pressPermissionKey('Tab')
@@ -282,7 +312,8 @@ test('packed bundle settings: both languages, write-only token and preview', asy
         await act(async () => permissionRows()[0].click())
         assert.ok(trigger.form.checkValidity())
         assert.equal(button(zh ? '保存' : 'Save').disabled, false)
-        assert.match(document.body.textContent, warning)
+        assert.match(trigger.form.querySelector('.a2a-warning').textContent, warning)
+        assert.ok(!permissionHint())
         assert.equal(calls.length, count)
       }
       await act(async () => button(zh ? '取消' : 'Cancel').click())
@@ -349,12 +380,216 @@ const buttons = text => [...document.querySelectorAll('button')].filter(b => b.t
 const click = (text, index = 0) => act(async () => buttons(text).at(index).click())
 const field = name => document.querySelector(`[name="${name}"]`)
 
+const permissionHint = () => document.querySelector('form button[data-open-on-click]')
 const permissionButton = () => document.querySelector('form button[aria-haspopup="menu"]')
 const permissionRows = () => [...document.querySelectorAll('[role=menuitemradio]')]
 const pressPermissionKey = (key, shiftKey = false) => act(async () => {
   const event = new window.KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true })
   document.activeElement.dispatchEvent(event)
   assert.equal(event.defaultPrevented, key !== 'Tab')
+})
+
+test('only the full inbound summary puts a pinnable DSH hint before the restriction', async t => {
+  const { root, calls, data, setLanguage } = await panel(t)
+  const section = document.querySelector('section:last-of-type')
+  assert.match(section.textContent, /Permissions · Safe · read only/)
+  assert.ok(!section.querySelector('[data-tooltip], .a2a-warning'))
+  data.server.mode = 'full'
+  await click('Refresh')
+  const hostClick = t.mock.fn()
+  document.addEventListener('click', hostClick)
+  for (const language of ['en', 'zh']) {
+    await setLanguage(language)
+    const zh = language === 'zh'
+    const trigger = section.querySelector('button[data-tooltip]')
+    assert.ok(trigger, 'the full label must be a tooltip trigger')
+    assert.equal(trigger.type, 'button')
+    assert.equal(trigger.tabIndex, 0)
+    assert.equal(trigger.textContent, zh ? '完整' : 'Full')
+    assert.equal(trigger.lastElementChild.dataset.icon, 'info')
+    assert.equal(trigger.lastElementChild.getAttribute('aria-hidden'), 'true')
+    assert.equal(trigger.parentElement.textContent, zh
+      ? '权限模式 · 完整 · 禁用 A2A 和派生工具'
+      : 'Permissions · Full · no A2A or delegation')
+    assert.equal(trigger.dataset.openOnClick, 'true')
+    assert.equal(trigger.dataset.portal, 'true')
+    assert.equal(trigger.dataset.tooltip, zh
+      ? '持有令牌的人可以调用本机工具。是否需要审批，由 DSH 的审批策略决定。'
+      : 'Anyone with the token can use local tools. DSH policy determines when approval is required.')
+    trigger.focus()
+    assert.ok(document.activeElement === trigger)
+    await act(async () => trigger.click())
+    assert.equal(hostClick.mock.callCount(), 0, 'activating a hint should not reach the host panel')
+  }
+  document.removeEventListener('click', hostClick)
+  assert.deepEqual(calls.map(call => call.action), ['get', 'get'])
+  await act(async () => root.unmount())
+})
+
+test('full access help is separate from the editor label and yields to scrolling and the menu', async t => {
+  const { root, calls, data, setLanguage } = await panel(t)
+  data.server.mode = 'full'
+  await click('Refresh')
+  const summaryHint = buttons('Full')[0].dataset.tooltip
+  await click('Edit', -1)
+  const trigger = permissionButton()
+  const hint = permissionHint()
+  assert.ok(hint, 'expected a help button next to the permissions label')
+  assert.ok(trigger.labels[0].nextElementSibling === hint)
+  assert.ok(!hint.closest('label'))
+  assert.equal(hint.type, 'button')
+  assert.equal(hint.tabIndex, 0)
+  assert.equal(hint.textContent, '')
+  assert.equal(hint.querySelector('[data-icon=info]').getAttribute('width'), '14')
+  assert.equal(hint.getAttribute('aria-label'), 'About full access')
+  assert.equal(hint.dataset.tooltip, summaryHint)
+  assert.ok(!trigger.form.querySelector('.a2a-warning'))
+  hint.focus()
+  await act(async () => hint.click())
+  assert.ok(document.querySelector('[role=tooltip]'))
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+  await act(async () => trigger.form.dispatchEvent(new window.Event('scroll')))
+  assert.ok(!document.querySelector('[role=tooltip]'))
+  assert.ok(document.activeElement === hint)
+  await setLanguage('zh')
+  assert.equal(hint.getAttribute('aria-label'), '完整模式说明')
+  await act(async () => hint.click())
+  assert.ok(document.querySelector('[role=tooltip]'))
+  await act(async () => trigger.click())
+  assert.ok(!document.querySelector('[role=tooltip]'))
+  assert.ok(document.activeElement === permissionRows()[1])
+  await act(async () => permissionRows()[0].click())
+  assert.ok(document.activeElement === trigger)
+  assert.ok(!permissionHint())
+  assert.ok(!trigger.form.querySelector('.a2a-warning'))
+  assert.deepEqual(calls.map(call => call.action), ['get', 'get'])
+  await act(async () => root.unmount())
+})
+
+test('scrolling the full hint anchor away dismisses only its bubble and preserves focus', async t => {
+  const { root, calls, data } = await panel(t)
+  data.server.mode = 'full'
+  await click('Refresh')
+  const trigger = buttons('Full')[0]
+  const tip = () => document.querySelector('[role=tooltip]')
+  const scroll = target => act(async () => target.dispatchEvent(new window.Event('scroll')))
+  trigger.focus()
+  for (const target of [document.querySelector('main'), document, window]) {
+    await click('Full')
+    assert.ok(tip(), 'a single click must pin or reopen the hint')
+    await scroll(tip())
+    await scroll(document.querySelector('section:first-of-type'))
+    assert.ok(tip(), 'reading the bubble or scrolling an unrelated pane must not dismiss it')
+    await scroll(target)
+    assert.ok(!tip(), 'the fixed bubble must not remain at the previous anchor coordinates')
+    assert.ok(document.activeElement === trigger)
+    assert.ok(!trigger.hasAttribute('aria-describedby'))
+  }
+  assert.deepEqual(calls.map(call => call.action), ['get', 'get'])
+  await act(async () => root.unmount())
+})
+
+test('permissions menu uses the trigger width for the card and fills it with both options', async t => {
+  const { root } = await panel(t)
+  await click('Edit', -1)
+  const trigger = permissionButton()
+  await act(async () => trigger.click())
+  const menu = document.querySelector('[role=menu]')
+  const width = element => window.getComputedStyle(element).width
+  assert.equal(width(trigger), '100%')
+  assert.ok(menu.hasAttribute('data-match-anchor-width'), 'use the native anchor width minimum')
+  assert.equal(window.getComputedStyle(menu).maxWidth, 'min(anchor-size(width), calc(100vw - 24px))',
+    'long labels must not widen the native menu beyond the trigger')
+  assert.equal(width(menu.querySelector('[role=group]')), '100%')
+  assert.deepEqual(permissionRows().map(width), ['100%', '100%'])
+  await act(async () => root.unmount())
+})
+
+test('viewport width changes cancel permissions without selecting the focused row or stealing focus', async t => {
+  const { root, calls, data } = await panel(t)
+  data.server.mode = 'full'
+  await click('Refresh')
+  await click('Edit', -1)
+  const trigger = permissionButton()
+  const focus = t.mock.method(trigger, 'focus')
+  const resize = (width, height) => act(async () => {
+    window.innerWidth = width
+    window.innerHeight = height
+    window.dispatchEvent(new window.Event('resize'))
+  })
+  await resize(680, 810)
+  await act(async () => trigger.click())
+  await pressPermissionKey('Home')
+  const [safe] = permissionRows()
+  assert.ok(document.activeElement === safe)
+  await resize(680, 650)
+  assert.ok(document.activeElement === safe && safe.isConnected, 'height-only changes leave the menu open')
+  await resize(768, 650)
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+  assert.equal(permissionRows().length, 0)
+  assert.ok(document.activeElement === trigger)
+  assert.equal(focus.mock.calls.at(-1).arguments[0]?.preventScroll, true)
+  assert.equal(trigger.textContent, 'Full · no A2A or delegation')
+
+  await act(async () => trigger.click())
+  await resize(768, 810)
+  assert.ok(document.activeElement === permissionRows()[1], 'reopening uses the new viewport width')
+  const cancel = buttons('Cancel')[0]
+  cancel.focus()
+  await resize(767, 810)
+  assert.equal(permissionRows().length, 0)
+  assert.ok(document.activeElement === cancel)
+  assert.equal(focus.mock.callCount(), 1)
+  assert.equal(trigger.textContent, 'Full · no A2A or delegation')
+  assert.deepEqual(calls.map(call => call.action), ['get', 'get'])
+  await act(async () => root.unmount())
+})
+
+test('permissions listen for resize only while open and release the listener on unmount', async t => {
+  const { root } = await panel(t)
+  const added = t.mock.method(window, 'addEventListener')
+  const removed = t.mock.method(window, 'removeEventListener')
+  const handlers = method => method.mock.calls.filter(call => call.arguments[0] === 'resize')
+    .map(call => call.arguments[1])
+  await click('Edit', -1)
+  assert.equal(handlers(added).length, 0)
+  await act(async () => permissionButton().click())
+  assert.equal(handlers(added).length, 1)
+  await pressPermissionKey('Tab')
+  assert.deepEqual(handlers(removed), handlers(added))
+  await act(async () => permissionButton().click())
+  assert.equal(handlers(added).length, 2)
+  await act(async () => root.unmount())
+  assert.deepEqual(handlers(removed), handlers(added))
+})
+
+test('the full option includes a wrapping risk note that selects the option, not a separate action', async t => {
+  const { root, calls, setLanguage } = await panel(t)
+  await click('Edit', -1)
+  const trigger = permissionButton()
+  assert.ok(!permissionHint())
+  // Clicking the explanation on the first pass selects full for the second pass.
+  for (const [language, checked] of [['en', 'false'], ['zh', 'true']]) {
+    await setLanguage(language)
+    const zh = language === 'zh'
+    await act(async () => trigger.click())
+    const [safe, full] = permissionRows()
+    assert.ok(!safe.querySelector('small'))
+    assert.equal(full.getAttribute('aria-checked'), checked)
+    const note = full.querySelector('small')
+    assert.ok(note, 'the risk note must be inside the full option, even when safe is selected')
+    assert.equal(note.textContent, zh ? '持有令牌的人可以调用本机工具。' : 'Token holders can use local tools.')
+    assert.equal(window.getComputedStyle(note).display, 'block')
+    assert.equal(window.getComputedStyle(note.parentElement).whiteSpace, 'normal')
+    assert.equal(window.getComputedStyle(full).height, 'auto')
+    await act(async () => note.click())
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+    assert.ok(document.activeElement === trigger)
+    assert.equal(trigger.textContent, zh ? '完整 · 禁用 A2A 和派生工具' : 'Full · no A2A or delegation')
+    assert.ok(permissionHint())
+  }
+  assert.deepEqual(calls.map(call => call.action), ['get'])
+  await act(async () => root.unmount())
 })
 
 test('permissions menu keeps keyboard navigation separate from confirmation and submission', async t => {
@@ -401,7 +636,8 @@ test('permissions menu keeps keyboard navigation separate from confirmation and 
   await setLanguage('zh')
   assert.ok(document.activeElement === trigger)
   assert.equal(trigger.getAttribute('aria-label'), '权限模式: 完整 · 禁用 A2A 和派生工具')
-  assert.ok(document.querySelector('.a2a-warning'))
+  assert.ok(!document.querySelector('.a2a-warning'))
+  assert.equal(permissionHint().getAttribute('aria-label'), '完整模式说明')
   await act(async () => trigger.click())
   assert.ok(document.activeElement === permissionRows()[1])
   await pressPermissionKey('Home')
@@ -564,7 +800,7 @@ test('form errors stay by Save, credentials are exclusive, env ref is collapsed 
   await act(async () => root.unmount())
 })
 
-test('inbound badge, advanced fields, inline errors, warning and copied endpoints in Chinese', async t => {
+test('inbound badge, advanced fields, inline errors, help and copied endpoints in Chinese', async t => {
   const { root, data, state, copied } = await panel(t, 'zh')
   assert.match(document.body.textContent, /未启用/)
   assert.doesNotMatch(document.body.textContent, /离线|relay.test/)
@@ -590,7 +826,8 @@ test('inbound badge, advanced fields, inline errors, warning and copied endpoint
   assert.doesNotMatch(document.body.textContent, /relay.test/)
   data.online = true
   await click('刷新')
-  assert.match(document.querySelector('.a2a-warning').textContent, /本机工具/)
+  assert.ok(!document.querySelector('.a2a-warning'))
+  assert.match(buttons('完整')[0].dataset.tooltip, /本机工具/)
   assert.equal(document.querySelector('.a2a-alert'), null)
   assert.ok(document.body.textContent.includes(data.server.cardUrl))
   assert.ok(document.body.textContent.includes(data.server.rpcUrl))
@@ -599,7 +836,8 @@ test('inbound badge, advanced fields, inline errors, warning and copied endpoint
   assert.deepEqual(copied, [data.server.cardUrl, data.server.rpcUrl])
   await click('编辑', -1)
   assert.equal(field('timeout').closest('details').open, true)
-  assert.match(document.querySelector('.a2a-warning').textContent, /本机工具/)
+  assert.ok(!document.querySelector('.a2a-warning'))
+  assert.match(permissionHint().dataset.tooltip, /本机工具/)
   await act(async () => root.unmount())
 })
 

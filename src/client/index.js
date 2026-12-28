@@ -60,7 +60,7 @@ window.__ModuleLoader__.load({
     const {
       Button, Checkbox, Input, Menu, Modal, Tag, Tooltip, writeClipboard,
       IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
-      IconCopyOutlineRegular, IconEditOutlineRegular, IconLinkOutlineRegular, IconPlusOutlineRegular,
+      IconCopyOutlineRegular, IconEditOutlineRegular, IconInfoOutlineRegular, IconLinkOutlineRegular, IconPlusOutlineRegular,
       IconRefreshOutlineRegular, IconSaveOutlineRegular, IconTrashOutlineRegular,
     } = require('@deepseek-ai/dsh-client-ui-primitives')
     const actionIcons = {
@@ -127,6 +127,50 @@ window.__ModuleLoader__.load({
         </div>
       )
     }
+    function FullModeHint({ t, iconOnly = false, disabled = false }) {
+      const [label, restriction] = t('full').split(' · ')
+      const trigger = useRef(null)
+      const [dismissing, setDismissing] = useState(false)
+      useEffect(() => {
+        // The fixed portal tracks resize but not scrolling. Ignore other panes and the bubble itself.
+        function onScroll({ target }) {
+          const button = trigger.current
+          if (!button?.hasAttribute('aria-describedby')) return
+          if (target === window || target.contains(button)) setDismissing(true)
+        }
+        window.addEventListener('scroll', onScroll, true)
+        return () => window.removeEventListener('scroll', onScroll, true)
+      }, [])
+      // One disabled render clears DSH's pin without replacing or blurring the button.
+      useEffect(() => {
+        if (dismissing) setDismissing(false)
+      }, [dismissing])
+      return (
+        <>
+          <Tooltip
+            label={t('fullHint')}
+            side={iconOnly ? 'top' : 'bottom'}
+            gap={4}
+            maxWidth={285}
+            portal
+            openOnClick
+            disabled={disabled || dismissing}
+          >
+            <button
+              ref={trigger}
+              type="button"
+              className="a2a-full-hint"
+              aria-label={iconOnly ? t('aboutFull') : undefined}
+              onClick={event => event.stopPropagation()}
+            >
+              {!iconOnly && label}
+              <IconInfoOutlineRegular size={14} aria-hidden />
+            </button>
+          </Tooltip>
+          {!iconOnly && ` · ${restriction}`}
+        </>
+      )
+    }
     function Permissions({ mode, onChange, disabled, t }) {
       const [open, setOpen] = useState(false)
       const trigger = useRef(null)
@@ -134,10 +178,20 @@ window.__ModuleLoader__.load({
       const id = React.useId()
       const valid = knownMode(mode)
       const value = t(valid ? mode : 'unknownMode')
-      function close() {
+      const close = React.useCallback((restoreFocus = true) => {
         setOpen(false)
-        trigger.current?.focus({ preventScroll: true })
-      }
+        if (restoreFocus) trigger.current?.focus({ preventScroll: true })
+      }, [])
+      useEffect(() => {
+        if (!open || disabled) return
+        // After a width reflow the anchored menu can overlap its trigger. Cancel without selecting a row.
+        const width = window.innerWidth
+        function onResize() {
+          if (window.innerWidth !== width) close(rows.current.includes(document.activeElement))
+        }
+        window.addEventListener('resize', onResize)
+        return () => window.removeEventListener('resize', onResize)
+      }, [open, disabled, close])
       function navigate(event, index) {
         if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
         if (event.key === 'Enter' && event.repeat) event.preventDefault()
@@ -168,7 +222,10 @@ window.__ModuleLoader__.load({
       }
       return (
         <div className="a2a-field">
-          <label htmlFor={id}>{t('mode')}</label>
+          <div className="a2a-mode-title">
+            <label htmlFor={id}>{t('mode')}</label>
+            {mode === 'full' && <FullModeHint t={t} iconOnly disabled={open || disabled} />}
+          </div>
           {/* Buttons do not participate in native form validation. Keep an unknown mode invalid. */}
           {!valid && (
             <input
@@ -184,6 +241,8 @@ window.__ModuleLoader__.load({
           <Menu
             open={open && !disabled}
             portal
+            minWidthFromAnchor
+            listClassName="a2a-mode-menu"
             autoFocus={false}
             onClose={() => setOpen(false)}
             returnFocus={() => trigger.current}
@@ -225,7 +284,10 @@ window.__ModuleLoader__.load({
                     close()
                   }}
                 >
-                  <span>{t(option)}</span>
+                  <span>
+                    {t(option)}
+                    {option === 'full' && <small>{t('choiceRisk')}</small>}
+                  </span>
                   {option === mode && <IconCheckOutlineRegular size={14} aria-hidden />}
                 </Button>
               ))}
@@ -311,7 +373,7 @@ window.__ModuleLoader__.load({
             {inbound ? (
               <>
                 <Permissions mode={mode} onChange={setMode} disabled={busy} t={t} />
-                {(mode !== 'safe' || entry.mode !== 'safe') && (
+                {(!knownMode(mode) || !knownMode(entry.mode)) && (
                   <span className="a2a-warning">{t('fullWarning')}</span>
                 )}
                 {name}
@@ -691,9 +753,12 @@ window.__ModuleLoader__.load({
                       </Tag>
                     </div>
                     <span>
-                      {t('mode')} · {t(knownMode(data.server.mode) ? data.server.mode : 'unknownMode')}
+                      {t('mode')} ·{' '}
+                      {data.server.mode === 'full'
+                        ? <FullModeHint t={t} />
+                        : t(knownMode(data.server.mode) ? data.server.mode : 'unknownMode')}
                     </span>
-                    {data.server.mode !== 'safe' && <span className="a2a-warning">{t('fullWarning')}</span>}
+                    {!knownMode(data.server.mode) && <span className="a2a-warning">{t('fullWarning')}</span>}
                     <span>
                       {t('last')} ·{' '}
                       {data.lastInbound

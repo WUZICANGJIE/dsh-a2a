@@ -61,20 +61,35 @@
   box-shadow: none;
 }
 .wc-a2a .a2a-select-arrow { flex: none; pointer-events: none; }
+/* Use DSH's anchor minimum as the maximum too, so long labels wrap instead of widening the card. */
+.a2a-mode-menu[role="menu"] { max-width: min(anchor-size(width), calc(100vw - 24px)); }
 .a2a-mode-options {
-  width: min(232px, 100vw - 32px);
-  max-height: min(68px, 50dvh);
+  width: 100%;
+  max-height: min(180px, 56dvh);
   overflow-y: auto;
 }
 .a2a-mode-options button {
   display: flex;
   width: 100%;
-  height: 34px;
-  padding-inline: 10px;
+  height: auto;
+  min-height: 34px;
+  padding: 7px 10px;
+  gap: 10px;
   justify-content: space-between;
   text-align: left;
 }
-.wc-a2a .a2a-mode span, .a2a-mode-options button span {
+.a2a-mode-options button svg { flex: none; }
+.a2a-mode-options button span { white-space: normal; overflow-wrap: anywhere; line-height: 20px; }
+.a2a-mode-options small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+  color: var(--dsw-alias-label-secondary, #818996);
+  text-wrap: pretty;
+}
+.wc-a2a .a2a-mode span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -92,6 +107,37 @@
 .wc-a2a .a2a-endpoint > span, .wc-a2a .a2a-identity > span, .wc-a2a .a2a-env > span,
 .wc-a2a .a2a-scroll h4 span, .wc-a2a code { color: var(--dsw-alias-label-secondary, #818996); font-size: 13px; }
 .wc-a2a .a2a-alert, .wc-a2a .a2a-danger { color: var(--danger); }
+.wc-a2a .a2a-full-hint {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: top;
+  gap: 4px;
+  padding: 0 4px;
+  margin-inline: -4px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: none;
+  font: inherit;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-primary, inherit);
+  cursor: pointer;
+}
+.wc-a2a .a2a-full-hint svg { color: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #ed9d10) 76%, currentColor); }
+.wc-a2a .a2a-full-hint[aria-describedby] { background: var(--dsw-alias-bg-layer-4); }
+.wc-a2a .a2a-full-hint:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, currentColor);
+  outline-offset: 1px;
+}
+/* Enlarge the hit area without moving the surrounding lines. */
+.wc-a2a .a2a-full-hint::before { content: ''; position: absolute; inset: -4px 0; }
+@media (pointer: coarse) {
+  .wc-a2a .a2a-full-hint::before { inset: -12px 0; }
+}
+.wc-a2a .a2a-mode-title { display: flex; align-items: center; gap: 6px; }
+.wc-a2a .a2a-mode-title .a2a-full-hint { height: 20px; color: var(--dsw-alias-label-secondary, inherit); }
+/* Keep the hit area clear of the label and the menu trigger below it, even on touch screens. */
+.wc-a2a .a2a-mode-title .a2a-full-hint::before { inset: -3px -2px; }
 .wc-a2a .a2a-warning {
   background: color-mix(in srgb, #e5a323 12%, transparent);
   color: color-mix(in srgb, #ed9d10 56%, currentColor);

@@ -54,6 +54,9 @@
       crossError: "RPC origin differs from the card. Check the peer URL.",
       dirError: "Use an absolute workspace path.",
       urlError: "Use HTTP(S) without credentials, query or fragment.",
+      aboutFull: "About full access",
+      choiceRisk: "Token holders can use local tools.",
+      fullHint: "Anyone with the token can use local tools. DSH policy determines when approval is required.",
       fullWarning: "Token holders can use local tools under DSH approvals.",
       turnOn: "Enable inbound connections",
       invalid: "Invalid settings.",
@@ -151,6 +154,9 @@
       crossError: "RPC \u4E0E\u5361\u7247\u4E0D\u540C\u6E90\uFF0C\u8BF7\u6838\u5BF9\u667A\u80FD\u4F53\u5730\u5740\u3002",
       dirError: "\u8BF7\u586B\u5199\u5DE5\u4F5C\u533A\u7EDD\u5BF9\u8DEF\u5F84\u3002",
       urlError: "\u8BF7\u586B\u5199\u4E0D\u542B\u51ED\u636E\u3001\u67E5\u8BE2\u53C2\u6570\u6216\u7247\u6BB5\u7684 HTTP(S) \u5730\u5740\u3002",
+      aboutFull: "\u5B8C\u6574\u6A21\u5F0F\u8BF4\u660E",
+      choiceRisk: "\u6301\u6709\u4EE4\u724C\u7684\u4EBA\u53EF\u4EE5\u8C03\u7528\u672C\u673A\u5DE5\u5177\u3002",
+      fullHint: "\u6301\u6709\u4EE4\u724C\u7684\u4EBA\u53EF\u4EE5\u8C03\u7528\u672C\u673A\u5DE5\u5177\u3002\u662F\u5426\u9700\u8981\u5BA1\u6279\uFF0C\u7531 DSH \u7684\u5BA1\u6279\u7B56\u7565\u51B3\u5B9A\u3002",
       fullWarning: "\u4EE4\u724C\u6301\u6709\u8005\u53EF\u6309 DSH \u5BA1\u6279\u7B56\u7565\u8C03\u7528\u672C\u673A\u5DE5\u5177\u3002",
       turnOn: "\u542F\u7528\u5165\u7AD9\u8FDE\u63A5",
       invalid: "\u8BBE\u7F6E\u65E0\u6548\u3002",
@@ -195,7 +201,254 @@
   };
 
   // src/client/styles.css
-  var styles_default = ".wc-a2a {\n  --a2a-action-width: 144px;\n  --line: var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent));\n  --danger: var(--dsw-alias-state-error-primary, color-mix(in srgb, #ed4040 72%, currentColor));\n  container-type: inline-size;\n  width: 100%;\n  color: var(--dsw-alias-label-primary, inherit);\n  font-size: 14px;\n  line-height: 1.5;\n  overflow-wrap: anywhere;\n}\n.wc-a2a:lang(zh) { --a2a-action-width: 104px; }\n.wc-a2a, .wc-a2a section, .wc-a2a fieldset, .wc-a2a .a2a-field { display: flex; flex-direction: column; gap: 12px; min-width: 0; }\n.wc-a2a section { border-radius: var(--dsw-radius-md, 12px); gap: 6px; }\n.wc-a2a h3 { font-size: 14px; line-height: 20px; margin: 0; font-weight: 600; }\n.wc-a2a > h3 { margin-top: 12px; }\n.wc-a2a .a2a-drawer h3 { font-size: 16px; line-height: 1.5; font-weight: 600; }\n.wc-a2a .a2a-row, .wc-a2a .a2a-actions { display: flex; flex-flow: row wrap; gap: 12px; align-items: center; }\n.wc-a2a .a2a-row { justify-content: space-between; }\n.wc-a2a .a2a-actions { justify-content: flex-end; scroll-margin-block: 16px; }\n.wc-a2a .a2a-toolbar .a2a-actions { margin-left: auto; }\n.wc-a2a .a2a-actions button, .wc-a2a .a2a-token-row button, .wc-a2a .a2a-copy button {\n  width: var(--a2a-action-width);\n  max-width: 100%;\n  height: 34px;\n  padding-inline: 6px;\n  border-radius: var(--dsw-radius-lg, 16px);\n  font-size: 13px;\n  white-space: nowrap;\n}\n/* Paint the native outline at the field edge, not inside a transparent border. */\n.wc-a2a .a2a-outline {\n  border-color: var(--dsh-button-outline-color, var(--dsw-alias-border-l3));\n  box-shadow: none;\n}\n.wc-a2a fieldset { border: 0; padding: 4px 0 0; margin: 0; gap: 16px; }\n.wc-a2a fieldset > span { line-height: 20px; }\n.wc-a2a .a2a-field, .wc-a2a .a2a-token { gap: 6px; font-size: 13px; line-height: 20px; font-weight: 500; }\n.wc-a2a .a2a-grid { display: grid; grid-template-columns: minmax(0, 1fr) var(--a2a-action-width); gap: 12px; align-items: end; }\n.wc-a2a .a2a-model-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }\n.wc-a2a .a2a-input, .wc-a2a .a2a-mode, .wc-a2a textarea {\n  box-sizing: border-box;\n  min-width: 0;\n  width: 100%;\n  height: 34px;\n  padding-inline: 10px;\n  border-radius: var(--dsw-radius-lg, 16px);\n}\n.wc-a2a .a2a-input input { padding-inline: 0; }\n.wc-a2a .a2a-mode, .wc-a2a textarea {\n  font: inherit;\n  font-size: 14px;\n  color: inherit;\n  border: 1px solid var(--line);\n  background: var(--dsw-alias-bg-layer-1, transparent);\n  padding-block: 7px;\n}\n.wc-a2a .a2a-mode {\n  justify-content: space-between;\n  padding-inline: 11px 9px;\n  box-shadow: none;\n}\n.wc-a2a .a2a-select-arrow { flex: none; pointer-events: none; }\n.a2a-mode-options {\n  width: min(232px, 100vw - 32px);\n  max-height: min(68px, 50dvh);\n  overflow-y: auto;\n}\n.a2a-mode-options button {\n  display: flex;\n  width: 100%;\n  height: 34px;\n  padding-inline: 10px;\n  justify-content: space-between;\n  text-align: left;\n}\n.wc-a2a .a2a-mode span, .a2a-mode-options button span {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wc-a2a .a2a-mode:focus-visible, .a2a-mode-options button:focus-visible {\n  outline: 2px solid currentColor;\n  outline-offset: -2px;\n}\n@media (forced-colors: active) {\n  .wc-a2a .a2a-mode { border-color: ButtonText; }\n  .a2a-mode-options button:focus { outline: 2px solid Highlight; outline-offset: -2px; }\n}\n.wc-a2a textarea { height: auto; resize: vertical; }\n.wc-a2a section > span:not(.a2a-warning), .wc-a2a fieldset > span:not(.a2a-warning),\n.wc-a2a .a2a-endpoint > span, .wc-a2a .a2a-identity > span, .wc-a2a .a2a-env > span,\n.wc-a2a .a2a-scroll h4 span, .wc-a2a code { color: var(--dsw-alias-label-secondary, #818996); font-size: 13px; }\n.wc-a2a .a2a-alert, .wc-a2a .a2a-danger { color: var(--danger); }\n.wc-a2a .a2a-warning {\n  background: color-mix(in srgb, #e5a323 12%, transparent);\n  color: color-mix(in srgb, #ed9d10 56%, currentColor);\n  padding: 8px 10px;\n  border-radius: 8px;\n}\n.wc-a2a .a2a-actions .a2a-alert { flex: 1 1 200px; font-size: 13px; }\n.wc-a2a summary {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 32px;\n  cursor: pointer;\n  list-style: none;\n  font-size: 13px;\n  line-height: 20px;\n}\n.wc-a2a summary::after {\n  content: '';\n  width: 6px;\n  height: 6px;\n  border: solid currentColor;\n  border-width: 0 1.5px 1.5px 0;\n  transform: rotate(45deg) translate(-1px, -1px);\n}\n.wc-a2a details[open] > summary::after { transform: rotate(225deg); }\n.wc-a2a .a2a-env { color: var(--dsw-alias-label-secondary, inherit); }\n.wc-a2a .a2a-fields { display: grid; gap: 12px; margin-top: 12px; grid-template-columns: minmax(0, 1fr); }\n.wc-a2a .a2a-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }\n.wc-a2a .a2a-copy code { color: inherit; user-select: all; }\n.wc-a2a .a2a-copy .a2a-alert { grid-column: 1 / -1; }\n.wc-a2a .a2a-env .a2a-copy { margin-block: 8px; }\n.wc-a2a .a2a-env code {\n  white-space: nowrap;\n  overflow-wrap: normal;\n  word-break: normal;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.wc-a2a .a2a-token { display: grid; grid-template-columns: minmax(0, 1fr); }\n.wc-a2a .a2a-token-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; align-items: center; min-width: 0; }\n/* Wrap Clear before it squeezes the saved-token hint. */\n.wc-a2a .a2a-secret { flex: 1 1 200px; }\n.wc-a2a .a2a-token-row button { flex: none; }\n.wc-a2a .a2a-endpoint { padding-top: 6px; }\n@container (max-width: 390px) { .wc-a2a .a2a-grid { grid-template-columns: 1fr; } }\n\n/* The test result replaces the state in the same line, even for long aliases. */\n.wc-a2a section > .a2a-row { flex-wrap: nowrap; }\n/* Reserve the small result button's height for peers, not the final inbound section. */\n.wc-a2a section:not(:last-of-type) > .a2a-row { min-height: 28px; }\n.wc-a2a section > .a2a-row strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n.wc-a2a .a2a-badge { flex: none; max-width: 68%; }\n.wc-a2a .a2a-badge > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.wc-a2a .a2a-badge > svg { flex: none; }\n.wc-a2a .a2a-badge.a2a-up {\n  color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #169760) 57%, var(--dsw-alias-label-primary, CanvasText));\n}\n.wc-a2a .a2a-badge.a2a-alert, .wc-a2a .a2a-drawer .a2a-alert {\n  color: color-mix(in srgb, var(--danger) 68%, var(--dsw-alias-label-primary, CanvasText));\n}\n.a2a-confirm { max-height: 100%; overflow: auto; }\n.a2a-confirm .a2a-danger { color: var(--dsw-alias-state-error-primary); }\n.a2a-confirm-peer { overflow-wrap: anywhere; max-height: 36dvh; overflow: auto; }\n.wc-a2a .a2a-drawer {\n  position: fixed;\n  inset: 0 0 0 auto;\n  width: min(424px, 100vw - 24px);\n  height: 100%;\n  max-width: none;\n  max-height: 100dvh;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  color: inherit;\n  background: var(--dsw-alias-bg-layer-2, Canvas);\n  box-shadow: -8px 0 36px #0002;\n  overflow: hidden;\n}\n.wc-a2a .a2a-drawer::backdrop { background: rgb(0 0 0 / 28%); }\n.wc-a2a .a2a-panel { display: flex; flex-direction: column; height: 100%; }\n.wc-a2a .a2a-panel > .a2a-row {\n  padding: 16px 20px;\n  margin: 0;\n  border-bottom: 1px solid var(--line);\n}\n.wc-a2a .a2a-scroll {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 20px;\n  padding: 20px 20px max(24px, env(safe-area-inset-bottom));\n  overflow-y: auto;\n  overscroll-behavior: contain;\n}\n.wc-a2a .a2a-identity { display: grid; gap: 4px; }\n.wc-a2a .a2a-identity strong { font-size: 17px; }\n.wc-a2a .a2a-scroll p { margin: 0; white-space: pre-wrap; }\n.wc-a2a .a2a-scroll h4 { margin: 0 0 10px; font-size: 14px; }\n.wc-a2a .a2a-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }\n.wc-a2a .a2a-tags li {\n  box-sizing: border-box;\n  max-width: 100%;\n  white-space: nowrap;\n  overflow-wrap: normal;\n  word-break: normal;\n  overflow-x: auto;\n}\n";
+  var styles_default = `.wc-a2a {
+  --a2a-action-width: 144px;
+  --line: var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent));
+  --danger: var(--dsw-alias-state-error-primary, color-mix(in srgb, #ed4040 72%, currentColor));
+  container-type: inline-size;
+  width: 100%;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.wc-a2a:lang(zh) { --a2a-action-width: 104px; }
+.wc-a2a, .wc-a2a section, .wc-a2a fieldset, .wc-a2a .a2a-field { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.wc-a2a section { border-radius: var(--dsw-radius-md, 12px); gap: 6px; }
+.wc-a2a h3 { font-size: 14px; line-height: 20px; margin: 0; font-weight: 600; }
+.wc-a2a > h3 { margin-top: 12px; }
+.wc-a2a .a2a-drawer h3 { font-size: 16px; line-height: 1.5; font-weight: 600; }
+.wc-a2a .a2a-row, .wc-a2a .a2a-actions { display: flex; flex-flow: row wrap; gap: 12px; align-items: center; }
+.wc-a2a .a2a-row { justify-content: space-between; }
+.wc-a2a .a2a-actions { justify-content: flex-end; scroll-margin-block: 16px; }
+.wc-a2a .a2a-toolbar .a2a-actions { margin-left: auto; }
+.wc-a2a .a2a-actions button, .wc-a2a .a2a-token-row button, .wc-a2a .a2a-copy button {
+  width: var(--a2a-action-width);
+  max-width: 100%;
+  height: 34px;
+  padding-inline: 6px;
+  border-radius: var(--dsw-radius-lg, 16px);
+  font-size: 13px;
+  white-space: nowrap;
+}
+/* Paint the native outline at the field edge, not inside a transparent border. */
+.wc-a2a .a2a-outline {
+  border-color: var(--dsh-button-outline-color, var(--dsw-alias-border-l3));
+  box-shadow: none;
+}
+.wc-a2a fieldset { border: 0; padding: 4px 0 0; margin: 0; gap: 16px; }
+.wc-a2a fieldset > span { line-height: 20px; }
+.wc-a2a .a2a-field, .wc-a2a .a2a-token { gap: 6px; font-size: 13px; line-height: 20px; font-weight: 500; }
+.wc-a2a .a2a-grid { display: grid; grid-template-columns: minmax(0, 1fr) var(--a2a-action-width); gap: 12px; align-items: end; }
+.wc-a2a .a2a-model-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wc-a2a .a2a-input, .wc-a2a .a2a-mode, .wc-a2a textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  height: 34px;
+  padding-inline: 10px;
+  border-radius: var(--dsw-radius-lg, 16px);
+}
+.wc-a2a .a2a-input input { padding-inline: 0; }
+.wc-a2a .a2a-mode, .wc-a2a textarea {
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  border: 1px solid var(--line);
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  padding-block: 7px;
+}
+.wc-a2a .a2a-mode {
+  justify-content: space-between;
+  padding-inline: 11px 9px;
+  box-shadow: none;
+}
+.wc-a2a .a2a-select-arrow { flex: none; pointer-events: none; }
+/* Use DSH's anchor minimum as the maximum too, so long labels wrap instead of widening the card. */
+.a2a-mode-menu[role="menu"] { max-width: min(anchor-size(width), calc(100vw - 24px)); }
+.a2a-mode-options {
+  width: 100%;
+  max-height: min(180px, 56dvh);
+  overflow-y: auto;
+}
+.a2a-mode-options button {
+  display: flex;
+  width: 100%;
+  height: auto;
+  min-height: 34px;
+  padding: 7px 10px;
+  gap: 10px;
+  justify-content: space-between;
+  text-align: left;
+}
+.a2a-mode-options button svg { flex: none; }
+.a2a-mode-options button span { white-space: normal; overflow-wrap: anywhere; line-height: 20px; }
+.a2a-mode-options small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+  color: var(--dsw-alias-label-secondary, #818996);
+  text-wrap: pretty;
+}
+.wc-a2a .a2a-mode span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wc-a2a .a2a-mode:focus-visible, .a2a-mode-options button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .wc-a2a .a2a-mode { border-color: ButtonText; }
+  .a2a-mode-options button:focus { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+.wc-a2a textarea { height: auto; resize: vertical; }
+.wc-a2a section > span:not(.a2a-warning), .wc-a2a fieldset > span:not(.a2a-warning),
+.wc-a2a .a2a-endpoint > span, .wc-a2a .a2a-identity > span, .wc-a2a .a2a-env > span,
+.wc-a2a .a2a-scroll h4 span, .wc-a2a code { color: var(--dsw-alias-label-secondary, #818996); font-size: 13px; }
+.wc-a2a .a2a-alert, .wc-a2a .a2a-danger { color: var(--danger); }
+.wc-a2a .a2a-full-hint {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: top;
+  gap: 4px;
+  padding: 0 4px;
+  margin-inline: -4px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: none;
+  font: inherit;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-primary, inherit);
+  cursor: pointer;
+}
+.wc-a2a .a2a-full-hint svg { color: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #ed9d10) 76%, currentColor); }
+.wc-a2a .a2a-full-hint[aria-describedby] { background: var(--dsw-alias-bg-layer-4); }
+.wc-a2a .a2a-full-hint:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, currentColor);
+  outline-offset: 1px;
+}
+/* Enlarge the hit area without moving the surrounding lines. */
+.wc-a2a .a2a-full-hint::before { content: ''; position: absolute; inset: -4px 0; }
+@media (pointer: coarse) {
+  .wc-a2a .a2a-full-hint::before { inset: -12px 0; }
+}
+.wc-a2a .a2a-mode-title { display: flex; align-items: center; gap: 6px; }
+.wc-a2a .a2a-mode-title .a2a-full-hint { height: 20px; color: var(--dsw-alias-label-secondary, inherit); }
+/* Keep the hit area clear of the label and the menu trigger below it, even on touch screens. */
+.wc-a2a .a2a-mode-title .a2a-full-hint::before { inset: -3px -2px; }
+.wc-a2a .a2a-warning {
+  background: color-mix(in srgb, #e5a323 12%, transparent);
+  color: color-mix(in srgb, #ed9d10 56%, currentColor);
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.wc-a2a .a2a-actions .a2a-alert { flex: 1 1 200px; font-size: 13px; }
+.wc-a2a summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  line-height: 20px;
+}
+.wc-a2a summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.wc-a2a details[open] > summary::after { transform: rotate(225deg); }
+.wc-a2a .a2a-env { color: var(--dsw-alias-label-secondary, inherit); }
+.wc-a2a .a2a-fields { display: grid; gap: 12px; margin-top: 12px; grid-template-columns: minmax(0, 1fr); }
+.wc-a2a .a2a-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.wc-a2a .a2a-copy code { color: inherit; user-select: all; }
+.wc-a2a .a2a-copy .a2a-alert { grid-column: 1 / -1; }
+.wc-a2a .a2a-env .a2a-copy { margin-block: 8px; }
+.wc-a2a .a2a-env code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wc-a2a .a2a-token { display: grid; grid-template-columns: minmax(0, 1fr); }
+.wc-a2a .a2a-token-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; align-items: center; min-width: 0; }
+/* Wrap Clear before it squeezes the saved-token hint. */
+.wc-a2a .a2a-secret { flex: 1 1 200px; }
+.wc-a2a .a2a-token-row button { flex: none; }
+.wc-a2a .a2a-endpoint { padding-top: 6px; }
+@container (max-width: 390px) { .wc-a2a .a2a-grid { grid-template-columns: 1fr; } }
+
+/* The test result replaces the state in the same line, even for long aliases. */
+.wc-a2a section > .a2a-row { flex-wrap: nowrap; }
+/* Reserve the small result button's height for peers, not the final inbound section. */
+.wc-a2a section:not(:last-of-type) > .a2a-row { min-height: 28px; }
+.wc-a2a section > .a2a-row strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wc-a2a .a2a-badge { flex: none; max-width: 68%; }
+.wc-a2a .a2a-badge > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-a2a .a2a-badge > svg { flex: none; }
+.wc-a2a .a2a-badge.a2a-up {
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #169760) 57%, var(--dsw-alias-label-primary, CanvasText));
+}
+.wc-a2a .a2a-badge.a2a-alert, .wc-a2a .a2a-drawer .a2a-alert {
+  color: color-mix(in srgb, var(--danger) 68%, var(--dsw-alias-label-primary, CanvasText));
+}
+.a2a-confirm { max-height: 100%; overflow: auto; }
+.a2a-confirm .a2a-danger { color: var(--dsw-alias-state-error-primary); }
+.a2a-confirm-peer { overflow-wrap: anywhere; max-height: 36dvh; overflow: auto; }
+.wc-a2a .a2a-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(424px, 100vw - 24px);
+  height: 100%;
+  max-width: none;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: var(--dsw-alias-bg-layer-2, Canvas);
+  box-shadow: -8px 0 36px #0002;
+  overflow: hidden;
+}
+.wc-a2a .a2a-drawer::backdrop { background: rgb(0 0 0 / 28%); }
+.wc-a2a .a2a-panel { display: flex; flex-direction: column; height: 100%; }
+.wc-a2a .a2a-panel > .a2a-row {
+  padding: 16px 20px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.wc-a2a .a2a-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding: 20px 20px max(24px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.wc-a2a .a2a-identity { display: grid; gap: 4px; }
+.wc-a2a .a2a-identity strong { font-size: 17px; }
+.wc-a2a .a2a-scroll p { margin: 0; white-space: pre-wrap; }
+.wc-a2a .a2a-scroll h4 { margin: 0 0 10px; font-size: 14px; }
+.wc-a2a .a2a-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.wc-a2a .a2a-tags li {
+  box-sizing: border-box;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  overflow-x: auto;
+}
+`;
 
   // src/client/index.js
   var id = "@wuzicangjie/dsh-a2a";
@@ -266,6 +519,7 @@
         IconCloseOutlineRegular,
         IconCopyOutlineRegular,
         IconEditOutlineRegular,
+        IconInfoOutlineRegular,
         IconLinkOutlineRegular,
         IconPlusOutlineRegular,
         IconRefreshOutlineRegular,
@@ -329,6 +583,47 @@
           copyLabel
         ), feedback === "copyFailed" && /* @__PURE__ */ React.createElement("span", { role: "alert", className: "a2a-alert" }, t(feedback)));
       }
+      function FullModeHint({ t, iconOnly = false, disabled = false }) {
+        const [label, restriction] = t("full").split(" \xB7 ");
+        const trigger = useRef(null);
+        const [dismissing, setDismissing] = useState(false);
+        useEffect(() => {
+          function onScroll({ target }) {
+            const button = trigger.current;
+            if (!button?.hasAttribute("aria-describedby")) return;
+            if (target === window || target.contains(button)) setDismissing(true);
+          }
+          window.addEventListener("scroll", onScroll, true);
+          return () => window.removeEventListener("scroll", onScroll, true);
+        }, []);
+        useEffect(() => {
+          if (dismissing) setDismissing(false);
+        }, [dismissing]);
+        return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(
+          Tooltip,
+          {
+            label: t("fullHint"),
+            side: iconOnly ? "top" : "bottom",
+            gap: 4,
+            maxWidth: 285,
+            portal: true,
+            openOnClick: true,
+            disabled: disabled || dismissing
+          },
+          /* @__PURE__ */ React.createElement(
+            "button",
+            {
+              ref: trigger,
+              type: "button",
+              className: "a2a-full-hint",
+              "aria-label": iconOnly ? t("aboutFull") : void 0,
+              onClick: (event) => event.stopPropagation()
+            },
+            !iconOnly && label,
+            /* @__PURE__ */ React.createElement(IconInfoOutlineRegular, { size: 14, "aria-hidden": true })
+          )
+        ), !iconOnly && ` \xB7 ${restriction}`);
+      }
       function Permissions({ mode, onChange, disabled, t }) {
         const [open, setOpen] = useState(false);
         const trigger = useRef(null);
@@ -336,10 +631,19 @@
         const id2 = React.useId();
         const valid = knownMode(mode);
         const value = t(valid ? mode : "unknownMode");
-        function close() {
+        const close = React.useCallback((restoreFocus = true) => {
           setOpen(false);
-          trigger.current?.focus({ preventScroll: true });
-        }
+          if (restoreFocus) trigger.current?.focus({ preventScroll: true });
+        }, []);
+        useEffect(() => {
+          if (!open || disabled) return;
+          const width = window.innerWidth;
+          function onResize() {
+            if (window.innerWidth !== width) close(rows.current.includes(document.activeElement));
+          }
+          window.addEventListener("resize", onResize);
+          return () => window.removeEventListener("resize", onResize);
+        }, [open, disabled, close]);
         function navigate(event, index) {
           if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
           if (event.key === "Enter" && event.repeat) event.preventDefault();
@@ -367,7 +671,7 @@
           event.preventDefault();
           rows.current[next]?.focus();
         }
-        return /* @__PURE__ */ React.createElement("div", { className: "a2a-field" }, /* @__PURE__ */ React.createElement("label", { htmlFor: id2 }, t("mode")), !valid && /* @__PURE__ */ React.createElement(
+        return /* @__PURE__ */ React.createElement("div", { className: "a2a-field" }, /* @__PURE__ */ React.createElement("div", { className: "a2a-mode-title" }, /* @__PURE__ */ React.createElement("label", { htmlFor: id2 }, t("mode")), mode === "full" && /* @__PURE__ */ React.createElement(FullModeHint, { t, iconOnly: true, disabled: open || disabled })), !valid && /* @__PURE__ */ React.createElement(
           "input",
           {
             hidden: true,
@@ -383,6 +687,8 @@
           {
             open: open && !disabled,
             portal: true,
+            minWidthFromAnchor: true,
+            listClassName: "a2a-mode-menu",
             autoFocus: false,
             onClose: () => setOpen(false),
             returnFocus: () => trigger.current,
@@ -426,7 +732,7 @@
                 close();
               }
             },
-            /* @__PURE__ */ React.createElement("span", null, t(option)),
+            /* @__PURE__ */ React.createElement("span", null, t(option), option === "full" && /* @__PURE__ */ React.createElement("small", null, t("choiceRisk"))),
             option === mode && /* @__PURE__ */ React.createElement(IconCheckOutlineRegular, { size: 14, "aria-hidden": true })
           )))
         ));
@@ -489,7 +795,7 @@
             onChange: setEnabled,
             disabled: busy
           }
-        ), inbound ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Permissions, { mode, onChange: setMode, disabled: busy, t }), (mode !== "safe" || entry.mode !== "safe") && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), name, field("description")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-grid" }, name, timeout), field("url", { type: "url", required: true, placeholder: "https://agent.example.com" })), /* @__PURE__ */ React.createElement("div", { className: "a2a-token" }, /* @__PURE__ */ React.createElement("label", { htmlFor: tokenId }, t("token")), /* @__PURE__ */ React.createElement("div", { className: "a2a-token-row" }, /* @__PURE__ */ React.createElement(
+        ), inbound ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Permissions, { mode, onChange: setMode, disabled: busy, t }), (!knownMode(mode) || !knownMode(entry.mode)) && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), name, field("description")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-grid" }, name, timeout), field("url", { type: "url", required: true, placeholder: "https://agent.example.com" })), /* @__PURE__ */ React.createElement("div", { className: "a2a-token" }, /* @__PURE__ */ React.createElement("label", { htmlFor: tokenId }, t("token")), /* @__PURE__ */ React.createElement("div", { className: "a2a-token-row" }, /* @__PURE__ */ React.createElement(
           Input,
           {
             className: "a2a-input a2a-secret",
@@ -705,7 +1011,7 @@
             tone: !data.server.enabled ? "neutral" : data.online ? "success" : "warning"
           },
           t(!data.server.enabled ? "serverDisabled" : data.online ? "online" : "offline")
-        )), /* @__PURE__ */ React.createElement("span", null, t("mode"), " \xB7 ", t(knownMode(data.server.mode) ? data.server.mode : "unknownMode")), data.server.mode !== "safe" && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), /* @__PURE__ */ React.createElement("span", null, t("last"), " \xB7", " ", data.lastInbound ? `${data.lastInbound.address} \xB7 ${new Date(data.lastInbound.at).toLocaleString(language)}` : t("never")), data.startupError && /* @__PURE__ */ React.createElement("div", { className: "a2a-alert" }, t(errorKey(data.startupError))), data.online && ["cardUrl", "rpcUrl"].map(
+        )), /* @__PURE__ */ React.createElement("span", null, t("mode"), " \xB7", " ", data.server.mode === "full" ? /* @__PURE__ */ React.createElement(FullModeHint, { t }) : t(knownMode(data.server.mode) ? data.server.mode : "unknownMode")), !knownMode(data.server.mode) && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), /* @__PURE__ */ React.createElement("span", null, t("last"), " \xB7", " ", data.lastInbound ? `${data.lastInbound.address} \xB7 ${new Date(data.lastInbound.at).toLocaleString(language)}` : t("never")), data.startupError && /* @__PURE__ */ React.createElement("div", { className: "a2a-alert" }, t(errorKey(data.startupError))), data.online && ["cardUrl", "rpcUrl"].map(
           (key) => data.server[key] && /* @__PURE__ */ React.createElement("div", { className: "a2a-endpoint", key: data.server[key] }, /* @__PURE__ */ React.createElement("span", null, t(key)), /* @__PURE__ */ React.createElement(CopyValue, { label: key, value: data.server[key], t }))
         ), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions" }, action("edit", () => change("server"))))), pendingDelete && data.agents.includes(pendingDelete) && /* @__PURE__ */ React.createElement(
           Modal,
