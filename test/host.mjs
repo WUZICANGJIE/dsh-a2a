@@ -1,6 +1,6 @@
 export const config = { mode: 'safe', timeoutSeconds: 1800, workspace: process.cwd() }
 export function host() {
-  const persisted = new Set()
+  const persisted = new Map()
   const ctx = {
     sends: [],
     titles: [],
@@ -13,6 +13,7 @@ export function host() {
     sessionTitle: { rename: (_, title) => ctx.titles.push(title) },
     agentPresets: {
       resolve: () => ({ id: 'default' }),
+      presetForSession: session => persisted.get(session.id) ?? 'default',
       mount: scope => {
         scope.mounted = true
       },
@@ -106,7 +107,7 @@ export function host() {
     if (ctx.restrict !== false) await opts.setup(scope, agent)
     if (resume) ctx.resumed.push(id)
     else ctx.created.push(opts)
-    persisted.add(id)
+    if (!resume) persisted.set(id, opts.meta.agentPreset)
     return {
       agent,
       dispose() {

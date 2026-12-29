@@ -26,7 +26,7 @@ Reload DSH Web.
 
 Leave inbound connections off unless you need to receive tasks. To enable them, set a separate Bearer token and restrict source IPs. Token holders share tasks and context. Requests enter DSH logs and go to the model.
 
-`safe` allows selected read and search tools. **It is not a file sandbox.** `full` can run local commands under the host’s approval policy. Changing inbound settings stops active tasks.
+`safe` allows selected read and search tools. **It is not a file sandbox.** With the default PTC preset, inbound `safe` sessions call permitted read-only tools directly, without `run_code`. `full` can run local commands under the host’s approval policy. Changing inbound settings stops active tasks.
 
 <details>
 <summary>Sending, continuing and retrying tasks</summary>

@@ -15,6 +15,8 @@ globalThis.fetch = async (resource, options = {}) => {
     return Response.json({ data: [{ id: 'deepseek-v4-pro', api_capabilities: { anthropic_messages: {} } }] })
   if (!url.pathname.endsWith('/messages')) throw Error('isolated fixture: blocked')
   const body = JSON.parse(options.body ?? (await resource.text()))
+  const sdk = [...JSON.stringify(body.system ?? '').matchAll(/tools\.(\w+): \(args:/g)].map(m => m[1])
+  console.log('MOCK SDK:', JSON.stringify(sdk))
   console.log('MOCK TOOLS:', JSON.stringify(body.tools?.map(tool => tool.name)))
   const message = {
     type: 'message',
@@ -29,8 +31,11 @@ globalThis.fetch = async (resource, options = {}) => {
   const parts = body.messages.flatMap(m => m.content)
   const prompts = parts.filter(p => p.type === 'text' && p.text.includes('[A2A inbound'))
   const prompt = prompts.at(-1)?.text || ''
-  const target = /probe-denied:(\w+)/.exec(prompt)?.[1]
-  const toolResult = parts.find(p => p.type === 'tool_result' && p.tool_use_id === 'fixture-deny')
+  const reading = prompt.includes('probe-read')
+  const target = reading ? 'read' : /probe-denied:(\w+)/.exec(prompt)?.[1]
+  const input = reading ? { file_path: 'fixture.txt' } : {}
+  const id = `fixture-${prompts.length}`
+  const toolResult = parts.find(p => p.type === 'tool_result' && p.tool_use_id === id)
   let text = 'DSH fixture reply'
   if (prompt.includes('probe-wait')) {
     const signal = options.signal ?? resource.signal
@@ -50,23 +55,23 @@ globalThis.fetch = async (resource, options = {}) => {
   if (prompt.includes('probe-resume') && parts.some(p => p.text === 'history confirmed'))
     text = 'persisted history confirmed'
   if (toolResult) {
-    // Only the actual DSH tool result (not an absent menu entry) proves refusal.
     const evidence = JSON.stringify(toolResult.content)
-    if (
+    if (reading && !toolResult.is_error) text = evidence.match(/fixture-[\da-f-]{36}/)?.[0] || 'missing fixture'
+    else if (
       toolResult.is_error &&
       target === 'todo_write' &&
       evidence.includes('Timeline replaces Todo. Use timeline_tree and timeline_tasks.')
     )
       text = 'Timeline denied todo_write'
-    else if (toolResult.is_error && /unknown.tool|blocked by A2A inbound policy/i.test(evidence))
+    else if (toolResult.is_error && evidence.includes('Blocked by A2A inbound policy'))
       text = 'host denied ' + target
-    else text = 'denial not proven: ' + JSON.stringify([toolResult.is_error, evidence.slice(0, 160)])
+    else text = /unknown.tool/i.test(evidence) ? 'unknown tool' : 'unexpected tool result'
   }
   const attempt = target && !toolResult
   const block = attempt
-    ? { type: 'tool_use', id: 'fixture-deny', name: target, input: {} }
+    ? { type: 'tool_use', id, name: target, input }
     : { type: 'text', text: '' }
-  const delta = attempt ? { type: 'input_json_delta', partial_json: '{}' } : { type: 'text_delta', text }
+  const delta = attempt ? { type: 'input_json_delta', partial_json: JSON.stringify(input) } : { type: 'text_delta', text }
   const stop_reason = attempt ? 'tool_use' : 'end_turn'
   const content = attempt ? [block] : [{ type: 'text', text }]
   if (!body.stream) return Response.json({ ...message, content, stop_reason })

@@ -1,7 +1,7 @@
 // Optional integration test. Select the DSH version using PATH, not the live profile.
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
 
@@ -142,11 +142,21 @@ try {
       child.stdout.on('data', check)
     })
   }
+  const workspace = resolve(dir, 'workspace')
+  async function checkRead(contextId) {
+    const marker = 'fixture-' + crypto.randomUUID()
+    await writeFile(resolve(workspace, 'fixture.txt'), marker)
+    const result = await send('probe-read', { contextId })
+    assert.equal(result.contextId, contextId)
+    assert.equal(result.status.state, 'TASK_STATE_COMPLETED')
+    assert.equal(result.artifacts[0].parts[0].text, marker, 'native read must return the current file contents')
+  }
   for (const mode of ['safe', 'full']) {
     const on = await post(api, {
       action: 'server',
       value: {
         mode,
+        workspace,
         enabled: true,
         model: 'deepseek-v4-pro',
         provider: 'deepseek-official',
@@ -156,7 +166,9 @@ try {
     })
     assert.equal(on.status, 200)
     assert.ok(!(await on.text()).includes(token))
+    const readContext = crypto.randomUUID()
     if (mode === 'safe') {
+      await checkRead(readContext)
       // Start a new DSH process on the same profile. No write may precede this read.
       await stop()
       const cold = await boot()
@@ -190,16 +202,24 @@ try {
     const catalog = log.slice(start).match(/MOCK TOOLS: ([^\r\n]*)/)[1]
     assert.match(catalog, /^\[/, 'inbound model did not receive a tool catalog: ' + catalog)
     const tools = JSON.parse(catalog)
-    assert.ok(tools.includes('read'))
-    assert.equal(
-      tools.some(n => n.startsWith('a2a_')),
-      false,
-    )
-    if (mode === 'safe') assert.ok(!tools.some(n => /^(bash|pwsh|write|edit|subagent)/.test(n)))
-    else assert.ok(tools.includes('write'))
-    const denied =
-      mode === 'safe' ? ['write', 'a2a_list', 'subagent'] : ['a2a_list', 'subagent', 'subagent_fork']
-    denied.push('send_message', 'todo_write')
+    const denied = ['a2a_list', 'a2a_send', 'subagent', 'subagent_fork', 'send_message', 'todo_write']
+    if (mode === 'safe') {
+      await checkRead(readContext)
+      console.log('Safe: native read returned fresh file contents before and after cold restart')
+      for (const tool of ['read', 'glob', 'grep']) assert.ok(tools.includes(tool), tool)
+      assert.ok(tools.every(name => ['read', 'glob', 'grep', 'web_search', 'web_fetch'].includes(name)))
+      denied.push('run_code', 'write', 'bash')
+    } else {
+      // Direct calls to PTC bindings can fail as UNKNOWN_TOOL before guards.
+      // Check what a program can actually call, not just the outer catalog.
+      const ptc = tools.includes('run_code')
+      const bindings = ptc ? JSON.parse(log.slice(start).match(/MOCK SDK: ([^\r\n]*)/)[1]) : tools
+      if (ptc) assert.deepEqual(tools, ['run_code'])
+      for (const tool of ['read', 'write']) assert.ok(bindings.includes(tool), tool)
+      const delegated = /^(a2a_|subagent|send_message|session_send_message|team_task_(create|update))/
+      assert.ok(!bindings.some(n => delegated.test(n)))
+      console.log('Full:', ptc ? 'run_code SDK' : 'native tools', 'includes read/write, no delegation')
+    }
     for (const tool of denied) {
       const attempt = await send('probe-denied:' + tool)
       assert.equal(attempt.status.state, 'TASK_STATE_COMPLETED')
@@ -222,6 +242,7 @@ try {
     assert.equal((await post(api, { action: 'server', value: { enabled: true } })).status, 200)
     const resumed = await send('probe-resume', { contextId: clarify.contextId })
     assert.equal(resumed.artifacts?.[0].parts[0].text, 'persisted history confirmed')
+    if (mode === 'safe') await checkRead(answer.result.task.contextId)
     console.log(name, version, mode, 'denied:', denied.join(','), 'abort, follow-up, persisted resume OK')
   }
   assert.equal(

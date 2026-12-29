@@ -18,10 +18,52 @@ const readOnly = new Set([
   'web_fetch',
 ])
 
+function forbiddenName(name, mode) {
+  return delegation.test(name) || (mode !== 'full' && !readOnly.has(name))
+}
+
+// DSH's subagent tool has a configurable name, but shares a guidance
+// section across providers. Execution-host wrappers may carry it on origin.
+function forbidden(tool, mode) {
+  const seen = new Set()
+  for (let current = tool; current; current = current.origin) {
+    if (seen.has(current) || current.guidance?.section === 'tool:subagent') return true
+    if (forbiddenName(current.name, mode)) return true
+    seen.add(current)
+  }
+  return false
+}
+
+// setRoot supplies a live, scope-filtered view of registrations. Keep the
+// original definitions so DSH still owns step admission, approval and dispatch.
+function readOnlyRoot() {
+  let registrations
+  return {
+    register() {
+      throw new UnsafeSession()
+    },
+    include(source) {
+      if (registrations) throw new UnsafeSession()
+      registrations = source
+      return () => {
+        registrations = undefined
+      }
+    },
+    get(name, viewer) {
+      const tool = readOnly.has(name) ? registrations.get(name, viewer) : undefined
+      return forbidden(tool, 'safe') ? undefined : tool
+    },
+    getAll(viewer) {
+      return registrations.getAll(viewer).filter(tool => !forbidden(tool, 'safe'))
+    },
+  }
+}
+
 // AgentToolRegistry exposes its full catalog without a viewer, but may wait
 // until agent/created to disclose tools to this agent. Mask those names now.
 async function protect(tools, agent, mode, signal, presets, preset) {
-  const blocked = name => delegation.test(name) || (mode !== 'full' && !readOnly.has(name))
+  const masked = new Set()
+  const blocked = name => masked.has(name) || forbiddenName(name, mode)
   function names(viewer) {
     if (typeof tools.getAll !== 'function') throw new UnsafeSession()
     let list
@@ -37,9 +79,21 @@ async function protect(tools, agent, mode, signal, presets, preset) {
       if (list === undefined) return undefined
     }
     if (!Array.isArray(list) || list.some(d => !d || typeof d.name !== 'string')) throw new UnsafeSession()
-    return list.map(d => d.name).filter(n => n !== 'run_code')
+    for (const tool of list) if (forbidden(tool, mode)) masked.add(tool.name)
+    return list.map(d => d.name)
   }
-  const scoped = names(agent)
+  let scoped = names(agent)
+  const ptc = preset === 'ptc' && scoped.length === 1 && scoped[0] === 'run_code'
+  const nativeReads = mode === 'safe' && ptc
+  if (nativeReads) {
+    if (!presets.acquireScope || typeof tools.getRegistration !== 'function') throw new UnsafeSession()
+    // Remember collisions before the read-only root hides their definitions.
+    for (const name of readOnly) {
+      if (forbidden(tools.getRegistration(name, agent), mode)) masked.add(name)
+    }
+    if (typeof tools.setRoot(readOnlyRoot()) !== 'function') throw new UnsafeSession()
+    scoped = names(agent)
+  }
   const unscoped = names()
   const inherited = new Set(unscoped)
   // The default web preset supplies read/glob/grep outside the global catalog.
@@ -48,7 +102,12 @@ async function protect(tools, agent, mode, signal, presets, preset) {
     try {
       signal.throwIfAborted()
       if (!lease.key) throw new UnsafeSession()
-      for (const name of names(lease.key)) inherited.add(name)
+      // The preset's PTC root lists only run_code, not its inherited bindings.
+      if (nativeReads) {
+        for (const name of scoped) if (tools.getRegistration(name, lease.key)) inherited.add(name)
+      } else {
+        for (const name of names(lease.key)) inherited.add(name)
+      }
     } finally {
       await lease[Symbol.asyncDispose]()
     }
@@ -56,28 +115,46 @@ async function protect(tools, agent, mode, signal, presets, preset) {
   } else if (!unscoped) {
     for (const name of scoped) inherited.add(name)
   }
-  const deny = [...new Set([...scoped, ...inherited])].filter(blocked)
+  // The PTC catalog hides preset-local bindings. Deny known delegation
+  // routes by name before SDK generation; the guard also covers later aliases.
+  if (mode === 'full' && ptc) {
+    for (const name of [
+      'a2a_list', 'a2a_send', 'a2a_task', 'a2a_cancel',
+      'subagent', 'subagent_fork', 'send_message', 'session_send_message',
+      'team_task_create', 'team_task_update', 'create_goal', 'update_goal',
+      'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view',
+      'plugin_manager', 'cordis_inspect',
+    ]) inherited.add(name)
+  }
+  // run_code is reserved: restrict() accepts bindings, not the PTC entry.
+  const deny = [...new Set([...scoped, ...inherited, ...masked])].filter(n => n !== 'run_code' && blocked(n))
   const filter = { deny }
   // DSH validates allow against inherited contributions, not agent-local tools.
-  if (mode !== 'full') filter.allow = scoped.filter(n => readOnly.has(n) && inherited.has(n))
+  if (mode !== 'full') filter.allow = scoped.filter(n => !blocked(n) && inherited.has(n))
   if (typeof (await tools.restrict(filter)) !== 'function') throw new UnsafeSession()
   signal.throwIfAborted()
   const reason = 'Blocked by A2A inbound policy'
   const probe = 'a2a__policy_probe__'
   let reached = false
-  const guard = ({ name }) => {
+  const guard = ({ name, definition }) => {
     if (name === probe) reached = true
-    return blocked(name) ? reason : undefined
+    if (blocked(name)) return reason
+    // PTC hides bindings from getAll; a tool can also arrive after setup.
+    // Check the exact definition DSH pinned for this call, even inside run_code.
+    const tool = definition ?? tools.getRegistration?.(name, agent)
+    return forbidden(tool, mode) ? reason : undefined
   }
   if (typeof (await tools.guard(guard)) !== 'function') throw new UnsafeSession()
   const mustDeny = new Set([...deny, 'a2a_send', 'subagent', 'subagent_fork'])
+  if (mode === 'safe') mustDeny.add('run_code')
   function verify(target) {
     if (
       !target ||
       target !== agent ||
       typeof tools.guard !== 'function' ||
       typeof tools.restrict !== 'function' ||
-      names(target).some(blocked)
+      names(target).some(n => n === 'run_code' ? nativeReads : blocked(n)) ||
+      (ptc && mode === 'full' && deny.some(name => tools.getRegistration(name, target)))
     )
       throw new UnsafeSession()
     // Global guards run first (e.g. Timeline owns todo_write). Only the private
@@ -108,9 +185,6 @@ export async function openSession(ctx, config, contextId, signal, profileId = pr
   signal.throwIfAborted()
   const agents = service(ctx, 'agents')
   const presets = service(ctx, 'agentPresets')
-  const preset = presets && (await presets.resolve()).id
-  signal.throwIfAborted()
-  if (presets && !preset) throw new UnsafeSession()
   const selected =
     config.model && config.provider ? undefined : await service(ctx, 'agentDefaultModel')?.currentSelection()
   signal.throwIfAborted()
@@ -123,6 +197,9 @@ export async function openSession(ctx, config, contextId, signal, profileId = pr
       .digest('hex')
   const persisted = await service(ctx, 'sessionPersistence')?.stat(sessionId, { signal })
   signal.throwIfAborted()
+  // Only a new session inherits the current default. Never resume unscoped.
+  const preset = !persisted && presets ? (await presets.resolve()).id : undefined
+  if (!persisted && presets && !preset) throw new UnsafeSession()
   let verify,
     failed = false
   const options = {
@@ -131,9 +208,14 @@ export async function openSession(ctx, config, contextId, signal, profileId = pr
     async setup(scope, agent) {
       try {
         signal.throwIfAborted()
-        if (preset) await presets.mount(scope, preset)
+        const selectedPreset = persisted ? presets?.presetForSession(agent.session) : preset
+        if (persisted && !selectedPreset) throw new UnsafeSession()
+        if (selectedPreset) {
+          await presets.mount(scope, selectedPreset)
+          if (presets.composedPreset && presets.composedPreset(scope) !== selectedPreset) throw new UnsafeSession()
+        }
         signal.throwIfAborted()
-        verify = await protect(scope.tools, agent, config.mode, signal, presets, preset)
+        verify = await protect(scope.tools, agent, config.mode, signal, presets, selectedPreset)
         signal.throwIfAborted()
       } catch {
         failed = true

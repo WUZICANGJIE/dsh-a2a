@@ -525,6 +525,214 @@ test('an unknown inherited allow name rejects admission without retrying a weake
   assert.equal(ctx.sends.length, 0)
 })
 
+test('Safe uses only live PTC registrations allowed by the host on create and resume', async t => {
+  const ctx = host()
+  const key = {}
+  const mounted = []
+  ctx.agentPresets.resolve = () => ({ id: 'ptc' })
+  ctx.agentPresets.mount = (_, id) => mounted.push(id)
+  ctx.agentPresets.acquireScope = () => ({ key, [Symbol.asyncDispose]() {} })
+  const read = { name: 'read' }
+  const alias = { name: 'ls', guidance: { section: 'tool:subagent' } }
+  const entries = [read, { name: 'write' }, { name: 'glob' }, alias]
+  let root, mask
+  ctx.alter = tools => {
+    root = mask = undefined
+    const registrations = {
+      getAll: viewer => entries.filter(tool => viewer === key || tool.name !== 'glob'),
+      get: (name, viewer) => registrations.getAll(viewer).find(tool => tool.name === name),
+    }
+    tools.getRegistration = registrations.get
+    tools.getAll = viewer => {
+      if (!viewer) return []
+      if (viewer === key || !root) return [{ name: 'run_code' }]
+      return root.getAll(viewer).filter(tool => !mask || mask.allow.includes(tool.name))
+    }
+    tools.setRoot = registry => {
+      root = registry
+      return registry.include(registrations)
+    }
+    tools.restrict = policy => {
+      mask = policy
+      return () => {}
+    }
+  }
+  const tasks = new Tasks(ctx, config)
+  t.after(() => tasks.close())
+  for (const text of ['create', 'resume']) {
+    assert.equal((await tasks.start('ptc', text).done).status.state, 'TASK_STATE_COMPLETED')
+    assert.deepEqual(mask.allow, ['read'])
+    assert.equal(root.get('read', {}), read)
+    assert.equal(root.get('write', {}), undefined)
+    assert.equal(root.get('ls', {}), undefined)
+    assert.ok(mask.deny.includes('ls'))
+    assert.ok(ctx.guard({ name: 'ls' }))
+    assert.ok(ctx.guard({ name: 'run_code' }))
+    assert.equal(ctx.guard({ name: 'read' }), undefined)
+    await tick()
+    await tasks.sweep(Date.now() + 31 * 60 * 1000)
+  }
+  assert.deepEqual(mounted, ['ptc', 'ptc'])
+  assert.deepEqual(ctx.resumed, [ctx.created[0].sessionId])
+  entries[0] = { name: 'read', origin: { name: 'reader', guidance: { section: 'tool:subagent' } } }
+  assert.equal(root.get('read', {}), undefined)
+  assert.deepEqual(root.getAll({}), [])
+  assert.ok(ctx.guard({ name: 'read', definition: entries[0] }))
+  entries.shift()
+  assert.equal(root.get('read', {}), undefined)
+})
+
+test('Full PTC rejects renamed and late subagent bindings using the dispatched definition and its origin', async t => {
+  const ctx = host()
+  const binding = { name: 'reviewer', guidance: { section: 'tool:subagent' } }
+  let current
+  ctx.agentPresets.resolve = () => ({ id: 'ptc' })
+  ctx.alter = tools => {
+    tools.getAll = () => [{ name: 'run_code' }]
+    tools.getRegistration = name => name === 'reviewer' ? current : undefined
+  }
+  const tasks = new Tasks(ctx, { ...config, mode: 'full' })
+  t.after(() => tasks.close())
+  assert.equal((await tasks.start('nested', 'test').done).status.state, 'TASK_STATE_COMPLETED')
+  const exec = { name: 'reviewer', parent: { name: 'run_code' } }
+  assert.equal(ctx.guard({ ...exec, definition: { name: 'reviewer' } }), undefined)
+  current = binding
+  assert.ok(ctx.guard({ ...exec, definition: binding }))
+  assert.ok(ctx.guard(exec))
+  current = undefined
+  const wrapped = { name: 'inspect', origin: { name: 'proxy', origin: binding } }
+  assert.ok(ctx.guard({ ...exec, name: 'inspect', definition: wrapped }))
+  assert.ok(ctx.guard({ ...exec, definition: { name: 'reviewer', origin: { name: 'a2a_send' } } }))
+})
+
+test('Native masks subagent definitions even under read-only names and refuses late replacements', async t => {
+  for (const mode of ['full', 'safe']) {
+    const ctx = host()
+    const alias = { name: mode === 'full' ? 'reviewer' : 'read', guidance: { section: 'tool:subagent' } }
+    let mask, replacement
+    ctx.alter = tools => {
+      tools.getAll = () => [alias, replacement ?? { name: 'grep' }].filter(d => !mask?.deny.includes(d.name))
+      tools.restrict = policy => {
+        mask = policy
+        return () => {}
+      }
+    }
+    const tasks = new Tasks(ctx, { ...config, mode })
+    t.after(() => tasks.close())
+    assert.equal((await tasks.start('native', 'first').done).status.state, 'TASK_STATE_COMPLETED')
+    assert.ok(mask.deny.includes(alias.name))
+    assert.deepEqual(mask.allow, mode === 'safe' ? ['grep'] : undefined)
+    assert.ok(ctx.guard({ name: alias.name }))
+    replacement = { name: 'grep', origin: alias }
+    assert.ok(ctx.guard({ name: 'grep', definition: replacement }))
+    assert.equal((await tasks.start('native', 'next').done).status.state, 'TASK_STATE_REJECTED')
+    assert.equal(ctx.sends.length, 1)
+  }
+})
+
+test('Full keeps the PTC root but masks delegation inside its SDK and checks nested calls', async t => {
+  const ctx = host()
+  ctx.agentPresets.resolve = () => ({ id: 'ptc' })
+  ctx.alter = tools => {
+    tools.getAll = () => [{ name: 'run_code' }]
+    tools.getRegistration = name => name === 'subagent' && ctx.lostMask ? { name } : undefined
+  }
+  const tasks = new Tasks(ctx, { ...config, mode: 'full' })
+  t.after(() => tasks.close())
+  assert.equal((await tasks.start('full', 'test').done).status.state, 'TASK_STATE_COMPLETED')
+  for (const name of ['subagent', 'subagent_fork', 'send_message', 'session_send_message', 'a2a_send']) {
+    assert.ok(ctx.denied.includes(name), name)
+    assert.ok(ctx.guard({ name, parent: { name: 'run_code' } }), name)
+  }
+  assert.equal(ctx.guard({ name: 'run_code' }), undefined)
+  assert.equal(ctx.guard({ name: 'write' }), undefined)
+  ctx.lostMask = true
+  assert.equal((await tasks.start('full', 'again').done).status.state, 'TASK_STATE_REJECTED')
+  assert.equal(ctx.sends.length, 1)
+})
+
+test('resume rejects a missing preset service or an unrecoverable saved chat instead of using global tools', async t => {
+  for (const mode of ['full', 'safe']) {
+    for (const failure of ['missing', 'no selection', 'wrong mount']) {
+      const ctx = host()
+      ctx.sessionPersistence.stat = () => true
+      const resume = ctx.agents.resume
+      ctx.agents.resume = options => resume({
+        ...options,
+        setup(scope, agent) {
+          agent.session.header = { agentPreset: 'chat' }
+          return options.setup(scope, agent)
+        },
+      })
+      ctx.agentPresets.presetForSession = () => failure === 'no selection' ? null : 'chat'
+      if (failure === 'missing') delete ctx.agentPresets
+      if (failure === 'wrong mount') ctx.agentPresets.composedPreset = () => 'ptc'
+      const tasks = new Tasks(ctx, { ...config, mode })
+      t.after(() => tasks.close())
+      assert.equal((await tasks.start('saved', 'hello').done).status.state, 'TASK_STATE_REJECTED', failure)
+      assert.equal(ctx.sends.length, 0)
+    }
+  }
+})
+
+test('resume mounts the recorded preset without resolving a broken default', async t => {
+  for (const mode of ['full', 'safe']) {
+    const ctx = host()
+    ctx.sessionPersistence.stat = () => true
+    ctx.agentPresets.resolve = () => assert.fail('default must not be consulted')
+    ctx.agentPresets.presetForSession = () => 'chat'
+    ctx.agentPresets.mount = (_, id) => assert.equal(id, 'chat')
+    const tasks = new Tasks(ctx, { ...config, mode })
+    t.after(() => tasks.close())
+    assert.equal((await tasks.start('saved', 'hello').done).status.state, 'TASK_STATE_COMPLETED')
+    assert.equal(ctx.sends.length, 1)
+  }
+})
+
+test('Safe never replaces a saved chat or custom preset when the default changes to PTC', async t => {
+  for (const preset of ['chat', 'custom']) {
+    const ctx = host()
+    const mounted = []
+    ctx.agentPresets.resolve = () => ({ id: preset })
+    ctx.agentPresets.mount = (_, id) => mounted.push(id)
+    ctx.agentPresets.presetForSession = () => preset
+    ctx.alter = tools => {
+      tools.getAll = () => [{ name: preset === 'chat' ? 'web_search' : 'run_code' }]
+      tools.setRoot = () => assert.fail('must not replace this root')
+    }
+    const tasks = new Tasks(ctx, config)
+    t.after(() => tasks.close())
+    assert.equal((await tasks.start('restricted', 'create').done).status.state, 'TASK_STATE_COMPLETED')
+    await tick()
+    await tasks.sweep(Date.now() + 31 * 60 * 1000)
+    ctx.agentPresets.resolve = () => ({ id: 'ptc' })
+    assert.equal((await tasks.start('restricted', 'resume').done).status.state, 'TASK_STATE_COMPLETED')
+    assert.deepEqual(mounted, [preset, preset])
+    assert.ok(ctx.guard({ name: 'run_code' }))
+  }
+})
+
+test('Safe rejects a missing or inert PTC root and uninspectable inherited tools', async t => {
+  for (const failure of ['missing', 'inert', 'no lease', 'no lookup']) {
+    const ctx = host()
+    ctx.agentPresets.resolve = () => ({ id: 'ptc' })
+    if (failure !== 'no lease') ctx.agentPresets.acquireScope = () => ({ key: {}, [Symbol.asyncDispose]() {} })
+    ctx.alter = tools => {
+      let native = false
+      tools.getAll = () => [{ name: native ? 'read' : 'run_code' }]
+      if (failure !== 'missing') tools.setRoot = () => {
+        native = failure !== 'inert'
+        return () => {}
+      }
+      if (failure !== 'no lookup') tools.getRegistration = () => ({ name: 'read' })
+    }
+    const tasks = new Tasks(ctx, config)
+    t.after(() => tasks.close())
+    assert.equal((await tasks.start('fail', 'test').done).status.state, 'TASK_STATE_REJECTED', failure)
+    assert.equal(ctx.sends.length, 0)
+  }
+})
+
 test('safe allow retains read tools inherited from a mounted preset absent from the global catalog', async t => {
   const ctx = host()
   const key = {}
