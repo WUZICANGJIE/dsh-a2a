@@ -149,10 +149,10 @@ function list(tasks, p) {
   }
   let totalSize = 0
   const remaining = []
-  for (const { task, order } of tasks.records.values()) {
+  for (const { task, order, updatedAt } of tasks.records.values()) {
     if (p.contextId && task.contextId !== p.contextId) continue
     if (p.status && task.status.state !== p.status) continue
-    const time = Date.parse(task.status.timestamp)
+    const time = updatedAt
     if (!Number.isFinite(time) || time < since) continue
     totalSize++
     if (cursor && (time > cursor.time || (time === cursor.time && order >= cursor.order))) continue

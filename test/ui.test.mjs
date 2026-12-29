@@ -374,7 +374,7 @@ async function panel(t, language = 'en') {
     return { ok: true, json: async () => structuredClone(result) }
   }
   const root = await mount(language)
-  return { data, calls, copied, state, root, setLanguage }
+  return { window, data, calls, copied, state, root, setLanguage }
 }
 const buttons = text => [...document.querySelectorAll('button')].filter(b => b.textContent === text)
 const click = (text, index = 0) => act(async () => buttons(text).at(index).click())
@@ -1117,5 +1117,23 @@ test('ellipsis leaves the entire legacy name selectable for clipboard fallback',
   await click('Copy')
   assert.equal(copied, data.agents[0].tokenRef)
   assert.equal(buttons('Copied').length, 1)
+  await act(async () => root.unmount())
+})
+
+test('settings avoid re-formatting lastInbound timestamp on unrelated UI interactions', async t => {
+  const { window, root, data, setLanguage } = await panel(t)
+  data.lastInbound = { at: '2026-02-03T04:05:06Z', address: '127.0.0.1' }
+  await click('Refresh')
+  const format = t.mock.method(window.Date.prototype, 'toLocaleString')
+  await click('Test connection')
+  await click('Online · 50 skills')
+  await click('Close')
+  await click('Delete', 1)
+  await click('Cancel')
+  await click('Edit')
+  await click('Cancel')
+  assert.equal(format.mock.callCount(), 0)
+  await setLanguage('zh')
+  assert.equal(format.mock.callCount(), 1)
   await act(async () => root.unmount())
 })

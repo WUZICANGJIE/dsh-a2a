@@ -6,7 +6,7 @@ Send a task from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harn
 
 ![Two views of a sample agent: its connection status and advertised skills](images/overview.png)
 
-## Install
+## Install (DSH Web 0.4)
 
 Disable any plugin using the same tool names or the `/a2a` path first.
 
@@ -14,7 +14,7 @@ Disable any plugin using the same tool names or the `/a2a` path first.
 dsh plugin --profile web add @wuzicangjie/dsh-a2a
 ```
 
-Restart DSH and reload the page.
+Reload DSH Web.
 
 ## Get started
 

@@ -79,7 +79,6 @@ try {
   const script = await (await fetch(combo, { headers: { cookie } })).text()
   assert.ok(script.includes(name) && script.includes('/dsh-a2a/api'))
   const timeline = '@deepseek-ai/dsh-timeline'
-  const withTimeline = hostVersion === '0.3.0-rc.1'
   async function manage(method, args = {}) {
     const resp = await post('/api/' + method, {
       type: 'client-request',
@@ -91,10 +90,10 @@ try {
     assert.ok(data.result.ok)
     return data.result.value
   }
-  if (withTimeline) await manage('pluginManager/setBundleEnabled', { name: timeline, enabled: true })
+  await manage('pluginManager/setBundleEnabled', { name: timeline, enabled: true })
   for (const method of ['pluginManager/listBundles', 'pluginManager/listPlugins']) {
     const rows = await manage(method)
-    if (withTimeline && method === 'pluginManager/listPlugins') {
+    if (method === 'pluginManager/listPlugins') {
       assert.equal(rows.find(v => v.moduleName === timeline)?.fiberPhase, 'active')
       console.log('Timeline active')
     }
@@ -171,10 +170,8 @@ try {
       assert.equal(saved.startupError, null)
       assert.equal(saved.server.cardUrl, root + '/.well-known/agent-card.json')
       assert.equal(saved.server.rpcUrl, root + '/a2a')
-      if (withTimeline) {
-        const rows = await manage('pluginManager/listPlugins')
-        assert.equal(rows.find(v => v.moduleName === timeline)?.fiberPhase, 'active')
-      }
+      const rows = await manage('pluginManager/listPlugins')
+      assert.equal(rows.find(v => v.moduleName === timeline)?.fiberPhase, 'active')
       console.log('Cold restart: online with saved credentials and current listener URLs')
     }
     const card = await (await fetch(root + '/.well-known/agent-card.json')).json()
@@ -202,7 +199,7 @@ try {
     else assert.ok(tools.includes('write'))
     const denied =
       mode === 'safe' ? ['write', 'a2a_list', 'subagent'] : ['a2a_list', 'subagent', 'subagent_fork']
-    if (withTimeline) denied.push('agent_team_create', 'todo_write')
+    denied.push('send_message', 'todo_write')
     for (const tool of denied) {
       const attempt = await send('probe-denied:' + tool)
       assert.equal(attempt.status.state, 'TASK_STATE_COMPLETED')

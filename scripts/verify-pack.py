@@ -21,7 +21,7 @@ name, version = manifest['name'], manifest['version']
 require(name == '@wuzicangjie/dsh-a2a', 'Unexpected package name')
 require(manifest['repository']['url'] == 'git+https://github.com/WUZICANGJIE/dsh-a2a.git', 'Wrong repository')
 require(not any(manifest.get(k) for k in ('dependencies', 'optionalDependencies', 'peerDependencies')), 'Runtime dependencies')
-require('dsh' not in manifest['engines'], 'Narrow host requirement')
+require(manifest['engines'].get('dsh') == '>=0.4.0-rc.1', 'Expected a DSH 0.4 minimum without an upper bound')
 for record in [lock, lock['packages']['']]:
     require((record['name'], record['version']) == (name, version), 'Lock mismatch')
 require(f"name: '{name}'" in Path(manifest['dsh']['bundle']['patch']).read_text(), 'Wrong Cordis mount')

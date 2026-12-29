@@ -86,7 +86,7 @@ export function host() {
     }
     const scope = {
       tools: {
-        definitions: () => catalog.map(name => ({ name })),
+        getAll: () => catalog.map(name => ({ name })),
         restrict: filter => {
           const result = ctx.restrict(filter)
           catalog = catalog.filter(n => !filter.deny.includes(n))

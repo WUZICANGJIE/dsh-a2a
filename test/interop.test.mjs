@@ -53,8 +53,7 @@ async function fixture(t) {
       unset: k => credentials.delete(k),
     },
     connection: {
-      requestRejection: req => (req.headers['x-block'] ? 403 : undefined),
-      admit: () => ({ peer: { principal: { kind: 'owner' } } }),
+      admit: req => (req.headers['x-block'] ? { rejection: 403 } : { peer: { principal: { kind: 'owner' } } }),
     },
   })
   apply(ctx)
@@ -112,11 +111,13 @@ const message = {
 }
 const card = '/.well-known/agent-card.json'
 
-test('0.3 web admission requires owner for management; A2A authenticates independently', async t => {
+test('web admission requires owner for management; A2A authenticates independently', async t => {
   const { ctx, admin, enable, auth } = await fixture(t)
-  delete ctx.connection.requestRejection
   ctx.admitted = { principal: { kind: 'api' } }
   assert.equal((await admin()).status, 403)
+  ctx.admitted = undefined
+  ctx.connection.admit = () => ({ rejection: 401 })
+  assert.equal((await admin()).status, 401)
   ctx.admitted = { principal: { kind: 'owner' } }
   await enable()
   assert.equal(auth.get('/dsh-a2a/api'), 'required')

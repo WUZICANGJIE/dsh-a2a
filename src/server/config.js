@@ -106,8 +106,9 @@ export function secretPatterns(secrets) {
     patterns.add(token)
     patterns.add(JSON.stringify(token).slice(1, -1))
     patterns.add(encodeURIComponent(token))
-    patterns.add(Buffer.from(token).toString('base64'))
-    patterns.add(Buffer.from(token).toString('base64url'))
+    const raw = Buffer.from(token)
+    patterns.add(raw.toString('base64'))
+    patterns.add(raw.toString('base64url'))
   }
   return [...patterns].sort((a, b) => b.length - a.length)
 }

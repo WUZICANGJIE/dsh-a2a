@@ -5,7 +5,7 @@ export class UnsafeSession extends Error {}
 export class TurnStopped extends Error {}
 export class DisposalFailed extends Error {}
 const delegation =
-  /^(?:a2a_|subagent|agent_team|agent_spawn|agent_fork|agent_create|handoff|delegate|workflow|send_message|spawn_agent|fork_agent|launch_agent|create_agent|run_agent|schedule_|plugin_manager|cordis_|create_goal|update_goal|ralph)/i
+  /^(?:a2a_|subagent|agent_team|agent_spawn|agent_fork|agent_create|handoff|delegate|workflow|send_message|session_send_message$|team_task_create$|team_task_update$|spawn_agent|fork_agent|launch_agent|create_agent|run_agent|schedule_|plugin_manager|cordis_|create_goal|update_goal|ralph)/i
 const readOnly = new Set([
   'read',
   'read_file',
@@ -23,16 +23,15 @@ const readOnly = new Set([
 async function protect(tools, agent, mode, signal, presets, preset) {
   const blocked = name => delegation.test(name) || (mode !== 'full' && !readOnly.has(name))
   function names(viewer) {
-    const inspect = tools.definitions ?? tools.getAll
-    if (typeof inspect !== 'function') throw new UnsafeSession()
+    if (typeof tools.getAll !== 'function') throw new UnsafeSession()
     let list
-    if (viewer) list = inspect.call(tools, viewer)
+    if (viewer) list = tools.getAll(viewer)
     else {
       try {
-        list = inspect.call(tools)
+        list = tools.getAll()
       } catch {
-        // Some hosts only accept scoped inspection. The scoped mask and both
-        // enforcement checks below remain mandatory, including on every turn.
+        // Some compositions only accept scoped inspection. The scoped mask and
+        // both enforcement checks below remain mandatory, including on every turn.
         return undefined
       }
       if (list === undefined) return undefined
@@ -43,8 +42,7 @@ async function protect(tools, agent, mode, signal, presets, preset) {
   const scoped = names(agent)
   const unscoped = names()
   const inherited = new Set(unscoped)
-  // The preset is a separate ancestor, not part of the global catalog. In
-  // both DSH versions it supplies read/glob/grep on the default web preset.
+  // The default web preset supplies read/glob/grep outside the global catalog.
   if (mode !== 'full' && preset && presets.acquireScope) {
     const lease = await presets.acquireScope(preset)
     try {
@@ -113,7 +111,8 @@ export async function openSession(ctx, config, contextId, signal, profileId = pr
   const preset = presets && (await presets.resolve()).id
   signal.throwIfAborted()
   if (presets && !preset) throw new UnsafeSession()
-  const selected = await service(ctx, 'agentDefaultModel')?.currentSelection()
+  const selected =
+    config.model && config.provider ? undefined : await service(ctx, 'agentDefaultModel')?.currentSelection()
   signal.throwIfAborted()
   const model = config.model || selected?.model
   const provider = config.provider || selected?.provider

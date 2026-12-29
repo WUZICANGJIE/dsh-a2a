@@ -313,10 +313,11 @@ test('drop recovery wakes once; manual terminal read or cancellation wins over a
   }
 })
 
-test('disposed, missing and replaced owners are skipped; legacy send fallback and absent methods are safe', async t => {
+test('disposed, missing and replaced owners are skipped; absent notice methods are safe', async t => {
   const { ctx, agent, send, jobs } = await remote(t)
   const notices = []
-  agent.send = (...args) => notices.push(args)
+  agent.followup = msg => notices.push(['followup', msg])
+  agent.inject = msg => notices.push(['inject', msg])
   const conclude = async key => {
     jobs.get(key).finish()
     // An admitted successor is a barrier for processing the preceding terminal event.
@@ -324,25 +325,29 @@ test('disposed, missing and replaced owners are skipped; legacy send fallback an
     jobs.get(key + '-barrier').finish()
     await jobs.get(key + '-barrier').closed
   }
-  for (const fault of ['disposed', 'missing', 'replaced', 'old']) {
+  for (const fault of ['disposed', 'missing', 'replaced', 'absent']) {
     ctx.agents.set(agent.id, agent)
     agent.ctx = { fiber: { state: 2 } }
     await send(fault)
     if (fault === 'disposed') agent.ctx.fiber.state = 3
     if (fault === 'missing') ctx.agents.delete(agent.id)
     if (fault === 'replaced') ctx.agents.set(agent.id, { ...agent })
-    if (fault === 'old') delete agent.send
+    if (fault === 'absent') {
+      delete agent.followup
+      delete agent.inject
+    }
     await conclude(fault)
     assert.deepEqual(notices, [])
   }
   delete ctx.agents
   for (const status of ['idle', 'running']) {
     agent.status = status
-    agent.send = (...args) => notices.push(args)
+    agent.followup = msg => notices.push(['followup', msg])
+    agent.inject = msg => notices.push(['inject', msg])
     await send(status)
     jobs.get(status).finish()
     await until(() => notices.length > 0)
-    assert.deepEqual(notices.shift().slice(1), status === 'idle' ? ['next-turn', true] : ['next-step', false])
+    assert.equal(notices.shift()[0], status === 'idle' ? 'followup' : 'inject')
   }
 })
 test('RPC errors explain ambiguous expiry and terminal tasks without echoing remote prose', async t => {

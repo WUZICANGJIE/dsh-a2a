@@ -10,16 +10,9 @@ export const inject = ['tools']
 async function rejection(ctx, req, peer) {
   const connection = service(ctx, 'connection')
   if (connection) {
-    // 0.3 moved admission into WebServer and supplies the authenticated Peer.
-    if (typeof connection.requestRejection !== 'function') {
-      const admitted = peer ?? (await connection.admit?.(req))?.peer
-      return admitted?.principal?.kind === 'owner' ? 0 : 403
-    }
-    const denied = await connection.requestRejection(req)
-    if (denied != null) return denied === 401 ? 401 : 403
-    // Generic admission can also accept authenticated API peers.
-    if (connection.admit && (await connection.admit(req))?.peer?.principal?.kind !== 'owner') return 403
-    return 0
+    const admitted = peer ? { peer } : await connection.admit?.(req)
+    if (admitted?.rejection === 401) return 401
+    return admitted?.peer?.principal?.kind === 'owner' ? 0 : 403
   }
   const { host, origin } = req.headers
   if (!loopback(req.socket.remoteAddress) || !host || !origin) return 403
@@ -55,7 +48,7 @@ function mount(ctx, store) {
     for (const remove of routes.splice(0).reverse()) remove()
   }
   function origin() {
-    return web.getOrigin?.() ?? `${web.protocol || 'http:'}//${web.host || '127.0.0.1'}:${web.port}`
+    return web.getOrigin()
   }
   function prepare() {
     signal.throwIfAborted()

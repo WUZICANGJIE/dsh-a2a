@@ -132,6 +132,7 @@ window.__ModuleLoader__.load({
       const trigger = useRef(null)
       const [dismissing, setDismissing] = useState(false)
       useEffect(() => {
+        if (disabled) return
         // The fixed portal tracks resize but not scrolling. Ignore other panes and the bubble itself.
         function onScroll({ target }) {
           const button = trigger.current
@@ -140,7 +141,7 @@ window.__ModuleLoader__.load({
         }
         window.addEventListener('scroll', onScroll, true)
         return () => window.removeEventListener('scroll', onScroll, true)
-      }, [])
+      }, [disabled])
       // One disabled render clears DSH's pin without replacing or blurring the button.
       useEffect(() => {
         if (dismissing) setDismissing(false)
@@ -579,7 +580,11 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [results, setResults] = useState({})
       const [selectedId, select] = useState(null)
-      const selected = data?.agents.find(peer => peer.id === selectedId)
+      const selected = selectedId ? data?.agents.find(peer => peer.id === selectedId) : null
+      const lastInboundAt = React.useMemo(
+        () => (data?.lastInbound ? new Date(data.lastInbound.at).toLocaleString(language) : ''),
+        [data?.lastInbound?.at, language],
+      )
       const close = React.useCallback(() => select(null), [])
       function cacheResult(peer, result) {
         setResults(prev => ({ ...prev, [peer.id]: result }))
@@ -761,9 +766,7 @@ window.__ModuleLoader__.load({
                     {!knownMode(data.server.mode) && <span className="a2a-warning">{t('fullWarning')}</span>}
                     <span>
                       {t('last')} ·{' '}
-                      {data.lastInbound
-                        ? `${data.lastInbound.address} · ${new Date(data.lastInbound.at).toLocaleString(language)}`
-                        : t('never')}
+                      {data.lastInbound ? `${data.lastInbound.address} · ${lastInboundAt}` : t('never')}
                     </span>
                     {data.startupError && <div className="a2a-alert">{t(errorKey(data.startupError))}</div>}
                     {data.online &&

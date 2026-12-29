@@ -6,7 +6,7 @@
 
 ![出站连接与点击在线状态后显示的技能（两张界面截图，示例配置）](https://raw.githubusercontent.com/WUZICANGJIE/dsh-a2a/main/docs/images/overview.png)
 
-## 安装
+## 安装（DSH Web 0.4）
 
 如果已有插件占用相同的工具名或 `/a2a` 路径，请先停用它。
 
@@ -14,7 +14,7 @@
 dsh plugin --profile web add @wuzicangjie/dsh-a2a
 ```
 
-重启 DSH，刷新网页。
+刷新 DSH 网页。
 
 ## 开始使用
 

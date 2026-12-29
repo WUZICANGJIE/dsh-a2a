@@ -114,46 +114,44 @@ test('eviction uses completion order, preserving open questions and recently can
   assert.equal(tasks.find(changed.id).task.status.state, 'TASK_STATE_CANCELED')
 })
 
-test('inspect the mounted catalog on 0.2 and 0.3, reject no-op masks and failed guards', async () => {
-  for (const api of ['definitions', 'getAll'])
-    for (const fail of ['mask', 'guard', null]) {
-      const ctx = host()
-      const create = ctx.agents.create
-      ctx.agents.create = options =>
-        create({
-          ...options,
-          setup: async (scope, agent) => {
-            let names = ['read', 'write', 'a2a_task', 'plugin_other', 'subagent']
-            delete scope.tools.definitions
-            scope.tools[api] = viewer => {
-              assert.equal(viewer, agent)
-              assert.ok(scope.mounted)
-              return names.map(name => ({ name }))
+test('inspect the mounted catalog via getAll, reject no-op masks and failed guards', async () => {
+  for (const fail of ['mask', 'guard', null]) {
+    const ctx = host()
+    const create = ctx.agents.create
+    ctx.agents.create = options =>
+      create({
+        ...options,
+        setup: async (scope, agent) => {
+          let names = ['read', 'write', 'a2a_task', 'plugin_other', 'subagent']
+          scope.tools.getAll = viewer => {
+            assert.equal(viewer, agent)
+            assert.ok(scope.mounted)
+            return names.map(name => ({ name }))
+          }
+          scope.tools.restrict = ({ deny, allow }) => {
+            assert.deepEqual(allow, ['read'])
+            assert.deepEqual(deny, names.slice(1))
+            if (fail !== 'mask') names = allow
+            return () => {}
+          }
+          if (fail === 'guard')
+            scope.tools.guard = () => {
+              throw Error('guard unavailable')
             }
-            scope.tools.restrict = ({ deny, allow }) => {
-              assert.deepEqual(allow, ['read'])
-              assert.deepEqual(deny, names.slice(1))
-              if (fail !== 'mask') names = allow
-              return () => {}
-            }
-            if (fail === 'guard')
-              scope.tools.guard = () => {
-                throw Error('guard unavailable')
-              }
-            await options.setup(scope, agent)
-          },
-        })
-      const tasks = new Tasks(ctx, config)
-      const task = await tasks.start('x', 'Hello').done
-      assert.equal(task.status.state, fail ? 'TASK_STATE_REJECTED' : 'TASK_STATE_COMPLETED')
-      assert.equal(ctx.sends.length, fail ? 0 : 1)
-      await tasks.close()
-    }
+          await options.setup(scope, agent)
+        },
+      })
+    const tasks = new Tasks(ctx, config)
+    const task = await tasks.start('x', 'Hello').done
+    assert.equal(task.status.state, fail ? 'TASK_STATE_REJECTED' : 'TASK_STATE_COMPLETED')
+    assert.equal(ctx.sends.length, fail ? 0 : 1)
+    await tasks.close()
+  }
 })
 test('missing inspection, inert mask, absent or inert guard reject both modes', async () => {
   for (const mode of ['safe', 'full'])
     for (const alter of [
-      tools => delete tools.definitions,
+      tools => delete tools.getAll,
       tools => delete tools.guard,
       tools => delete tools.checkGuards,
       tools => (tools.guard = () => () => {}),
@@ -404,9 +402,9 @@ test('Timeline may deny todo_write first; the local policy probe still runs on s
     const probes = []
     let timeline = 0
     ctx.alter = tools => {
-      const { definitions, checkGuards } = tools
-      tools.definitions = agent => [
-        ...definitions(agent),
+      const { getAll, checkGuards } = tools
+      tools.getAll = agent => [
+        ...getAll(agent),
         ...(ctx.denied.includes('todo_write') ? [] : [{ name: 'todo_write' }]),
       ]
       tools.checkGuards = exec => {
@@ -468,49 +466,47 @@ test('ordinary guard probes require a non-blank string reason', async t => {
 })
 
 test('mask delayed AgentToolRegistry tools before agent/created, never allow agent-local names', async t => {
-  for (const api of ['definitions', 'getAll']) {
-    for (const mode of ['safe', 'full']) {
-      const ctx = host()
-      const inherited = ['read', 'a2a_send', 'run_code']
-      const delayed = ['agent_team_create', 'plan_update', 'web_fetch']
-      let disclosed = false,
-        filter,
-        scope
-      ctx.alter = tools => {
-        scope = tools
-        delete tools.definitions
-        tools[api] = agent => {
-          if (!agent) return [...inherited, ...delayed].map(name => ({ name }))
-          const visible = [...inherited, ...(disclosed ? delayed : [])].filter(
-            name => !filter || (!filter.deny.includes(name) && (!filter.allow || filter.allow.includes(name))),
-          )
-          // A scope's own tools bypass the inherited mask. They cannot be named in allow.
-          return [...visible, 'ls'].map(name => ({ name }))
-        }
-        tools.restrict = policy => {
-          if (policy.allow?.includes('ls')) throw Error('unknown inherited tool')
-          filter = policy
-          return () => {}
-        }
+  for (const mode of ['safe', 'full']) {
+    const ctx = host()
+    const inherited = ['read', 'a2a_send', 'run_code']
+    const delegation = ['team_task_create', 'team_task_update', 'session_send_message']
+    const delayed = [...delegation, 'plan_update', 'web_fetch']
+    let disclosed = false,
+      filter,
+      scope
+    ctx.alter = tools => {
+      scope = tools
+      tools.getAll = agent => {
+        if (!agent) return [...inherited, ...delayed].map(name => ({ name }))
+        const visible = [...inherited, ...(disclosed ? delayed : [])].filter(
+          name => !filter || (!filter.deny.includes(name) && (!filter.allow || filter.allow.includes(name))),
+        )
+        // A scope's own tools bypass the inherited mask. They cannot be named in allow.
+        return [...visible, 'ls'].map(name => ({ name }))
       }
-      const create = ctx.agents.create
-      ctx.agents.create = async options => {
-        const handle = await create(options)
-        disclosed = true
-        return handle
+      tools.restrict = policy => {
+        if (policy.allow?.includes('ls')) throw Error('unknown inherited tool')
+        filter = policy
+        return () => {}
       }
-      const tasks = new Tasks(ctx, { ...config, mode })
-      t.after(() => tasks.close())
-      const task = await tasks.start('late', 'hello').done
-      assert.equal(task.status.state, 'TASK_STATE_COMPLETED', `${api} ${mode}`)
-      assert.deepEqual(filter.allow, mode === 'safe' ? ['read'] : undefined)
-      const expected = ['a2a_send', 'agent_team_create']
-      if (mode === 'safe') expected.push('plan_update')
-      assert.deepEqual(filter.deny, expected)
-      assert.ok(scope.checkGuards({ name: 'agent_team_create' })?.reason)
-      assert.equal(Boolean(scope.checkGuards({ name: 'plan_update' })), mode === 'safe')
-      assert.equal(ctx.sends.length, 1)
     }
+    const create = ctx.agents.create
+    ctx.agents.create = async options => {
+      const handle = await create(options)
+      disclosed = true
+      return handle
+    }
+    const tasks = new Tasks(ctx, { ...config, mode })
+    t.after(() => tasks.close())
+    const task = await tasks.start('late', 'hello').done
+    assert.equal(task.status.state, 'TASK_STATE_COMPLETED', mode)
+    assert.deepEqual(filter.allow, mode === 'safe' ? ['read'] : undefined)
+    const expected = ['a2a_send', ...delegation]
+    if (mode === 'safe') expected.push('plan_update')
+    assert.deepEqual(filter.deny, expected)
+    for (const name of delegation) assert.ok(scope.checkGuards({ name })?.reason, name)
+    assert.equal(Boolean(scope.checkGuards({ name: 'plan_update' })), mode === 'safe')
+    assert.equal(ctx.sends.length, 1)
   }
 })
 
@@ -539,7 +535,7 @@ test('safe allow retains read tools inherited from a mounted preset absent from 
     return { key, [Symbol.asyncDispose]: async () => { released++ } }
   }
   ctx.alter = tools => {
-    tools.definitions = viewer => {
+    tools.getAll = viewer => {
       if (!viewer) return [{ name: 'web_search' }]
       if (viewer === key) return [{ name: 'read' }, { name: 'web_search' }]
       return [{ name: 'read' }, { name: 'ls' }]
@@ -554,4 +550,29 @@ test('safe allow retains read tools inherited from a mounted preset absent from 
   assert.equal((await tasks.start('preset', 'hello').done).status.state, 'TASK_STATE_COMPLETED')
   assert.deepEqual(mask.allow, ['read'])
   assert.equal(released, 1)
+})
+
+test('ListTasks avoids re-parsing stored timestamps', async t => {
+  const { Readable } = await import('node:stream')
+  const { dispatch } = await import('../src/server/protocol.js')
+  const ctx = host()
+  const tasks = new Tasks(ctx, config)
+  t.after(() => tasks.close())
+  for (let i = 0; i < 200; i++) await tasks.start('bulk', `msg ${i}`).done
+  // ListTasks should not re-parse all 200 stored ISO timestamps.
+  const dateParse = t.mock.method(Date, 'parse')
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ListTasks', params: { pageSize: 20 } })
+  const req = Object.assign(Readable.from([Buffer.from(body)]), { headers: { 'a2a-version': '1.0' } })
+  let responseBody = ''
+  const res = {
+    writeHead() {},
+    end(chunk) {
+      responseBody += chunk ?? ''
+    },
+  }
+  await dispatch(req, res, tasks)
+  const listed = JSON.parse(responseBody).result
+  assert.equal(listed.totalSize, 200)
+  assert.equal(listed.tasks.length, 20)
+  assert.equal(dateParse.mock.callCount(), 0)
 })

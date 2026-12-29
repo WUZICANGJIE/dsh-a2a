@@ -7,15 +7,16 @@ export class RpcError extends Error {
     this.code = code
   }
 }
-function status(state, contextId, text) {
-  const value = { state: `TASK_STATE_${state}`, timestamp: new Date().toISOString() }
+function status(state, contextId, text, now) {
+  const value = { state: `TASK_STATE_${state}`, timestamp: new Date(now).toISOString() }
   if (text) value.message = { messageId: randomUUID(), role: 'ROLE_AGENT', contextId, parts: [{ text }] }
   return value
 }
 function update(rec, state, text) {
   const { task } = rec
   rec.order = rec.nextOrder()
-  task.status = status(state, task.contextId, text)
+  rec.updatedAt = Date.now()
+  task.status = status(state, task.contextId, text, rec.updatedAt)
   if (state === 'COMPLETED') task.artifacts = [{ artifactId: randomUUID(), parts: [{ text }] }]
   if (state !== 'WORKING') {
     clearTimeout(rec.timer)
@@ -126,12 +127,14 @@ export class Tasks {
       this.lanes.set(contextId, lane)
     }
     const id = taskId ?? randomUUID()
-    const task = { id, contextId, status: status('SUBMITTED', contextId) }
+    const updatedAt = Date.now()
+    const task = { id, contextId, status: status('SUBMITTED', contextId, undefined, updatedAt) }
     const rec = {
       task,
       controller: new AbortController(),
       listeners: reservation?.listeners ?? prior?.listeners ?? new Set(),
       maxSubscribers: this.limits.subscribers,
+      updatedAt,
       order: ++this.sequence,
       nextOrder: () => ++this.sequence,
     }

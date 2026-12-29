@@ -586,9 +586,7 @@ export function createTools(store, lifecycle, ctx) {
         source: { kind: 'plugin:dsh-a2a', form: 'notice', summary },
         content: [{ type: 'text', text }],
       }
-      if (live.status === 'idle')
-        return live.followup ? live.followup(msg) : live.send?.(msg, 'next-turn', true)
-      return live.inject ? live.inject(msg) : live.send?.(msg, 'next-step', false)
+      return live.status === 'idle' ? live.followup?.(msg) : live.inject?.(msg)
     }).catch(() => {
       // A disposed driver or a rejected notice must not retry into a new session.
     })

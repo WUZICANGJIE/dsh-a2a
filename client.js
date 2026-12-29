@@ -588,6 +588,7 @@
         const trigger = useRef(null);
         const [dismissing, setDismissing] = useState(false);
         useEffect(() => {
+          if (disabled) return;
           function onScroll({ target }) {
             const button = trigger.current;
             if (!button?.hasAttribute("aria-describedby")) return;
@@ -595,7 +596,7 @@
           }
           window.addEventListener("scroll", onScroll, true);
           return () => window.removeEventListener("scroll", onScroll, true);
-        }, []);
+        }, [disabled]);
         useEffect(() => {
           if (dismissing) setDismissing(false);
         }, [dismissing]);
@@ -897,7 +898,11 @@
         const [error, setError] = useState("");
         const [results, setResults] = useState({});
         const [selectedId, select] = useState(null);
-        const selected = data?.agents.find((peer) => peer.id === selectedId);
+        const selected = selectedId ? data?.agents.find((peer) => peer.id === selectedId) : null;
+        const lastInboundAt = React.useMemo(
+          () => data?.lastInbound ? new Date(data.lastInbound.at).toLocaleString(language) : "",
+          [data?.lastInbound?.at, language]
+        );
         const close = React.useCallback(() => select(null), []);
         function cacheResult(peer, result) {
           setResults((prev) => ({ ...prev, [peer.id]: result }));
@@ -1011,7 +1016,7 @@
             tone: !data.server.enabled ? "neutral" : data.online ? "success" : "warning"
           },
           t(!data.server.enabled ? "serverDisabled" : data.online ? "online" : "offline")
-        )), /* @__PURE__ */ React.createElement("span", null, t("mode"), " \xB7", " ", data.server.mode === "full" ? /* @__PURE__ */ React.createElement(FullModeHint, { t }) : t(knownMode(data.server.mode) ? data.server.mode : "unknownMode")), !knownMode(data.server.mode) && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), /* @__PURE__ */ React.createElement("span", null, t("last"), " \xB7", " ", data.lastInbound ? `${data.lastInbound.address} \xB7 ${new Date(data.lastInbound.at).toLocaleString(language)}` : t("never")), data.startupError && /* @__PURE__ */ React.createElement("div", { className: "a2a-alert" }, t(errorKey(data.startupError))), data.online && ["cardUrl", "rpcUrl"].map(
+        )), /* @__PURE__ */ React.createElement("span", null, t("mode"), " \xB7", " ", data.server.mode === "full" ? /* @__PURE__ */ React.createElement(FullModeHint, { t }) : t(knownMode(data.server.mode) ? data.server.mode : "unknownMode")), !knownMode(data.server.mode) && /* @__PURE__ */ React.createElement("span", { className: "a2a-warning" }, t("fullWarning")), /* @__PURE__ */ React.createElement("span", null, t("last"), " \xB7", " ", data.lastInbound ? `${data.lastInbound.address} \xB7 ${lastInboundAt}` : t("never")), data.startupError && /* @__PURE__ */ React.createElement("div", { className: "a2a-alert" }, t(errorKey(data.startupError))), data.online && ["cardUrl", "rpcUrl"].map(
           (key) => data.server[key] && /* @__PURE__ */ React.createElement("div", { className: "a2a-endpoint", key: data.server[key] }, /* @__PURE__ */ React.createElement("span", null, t(key)), /* @__PURE__ */ React.createElement(CopyValue, { label: key, value: data.server[key], t }))
         ), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions" }, action("edit", () => change("server"))))), pendingDelete && data.agents.includes(pendingDelete) && /* @__PURE__ */ React.createElement(
           Modal,

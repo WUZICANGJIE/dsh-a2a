@@ -96,8 +96,9 @@ function secretPatterns(secrets) {
     patterns.add(token);
     patterns.add(JSON.stringify(token).slice(1, -1));
     patterns.add(encodeURIComponent(token));
-    patterns.add(Buffer.from(token).toString("base64"));
-    patterns.add(Buffer.from(token).toString("base64url"));
+    const raw = Buffer.from(token);
+    patterns.add(raw.toString("base64"));
+    patterns.add(raw.toString("base64url"));
   }
   return [...patterns].sort((a, b) => b.length - a.length);
 }
@@ -881,9 +882,7 @@ function createTools(store, lifecycle, ctx) {
         source: { kind: "plugin:dsh-a2a", form: "notice", summary },
         content: [{ type: "text", text: text2 }]
       };
-      if (live.status === "idle")
-        return live.followup ? live.followup(msg) : live.send?.(msg, "next-turn", true);
-      return live.inject ? live.inject(msg) : live.send?.(msg, "next-step", false);
+      return live.status === "idle" ? live.followup?.(msg) : live.inject?.(msg);
     }).catch(() => {
     });
   }
@@ -1096,7 +1095,7 @@ var TurnStopped = class extends Error {
 };
 var DisposalFailed = class extends Error {
 };
-var delegation = /^(?:a2a_|subagent|agent_team|agent_spawn|agent_fork|agent_create|handoff|delegate|workflow|send_message|spawn_agent|fork_agent|launch_agent|create_agent|run_agent|schedule_|plugin_manager|cordis_|create_goal|update_goal|ralph)/i;
+var delegation = /^(?:a2a_|subagent|agent_team|agent_spawn|agent_fork|agent_create|handoff|delegate|workflow|send_message|session_send_message$|team_task_create$|team_task_update$|spawn_agent|fork_agent|launch_agent|create_agent|run_agent|schedule_|plugin_manager|cordis_|create_goal|update_goal|ralph)/i;
 var readOnly = /* @__PURE__ */ new Set([
   "read",
   "read_file",
@@ -1111,13 +1110,12 @@ var readOnly = /* @__PURE__ */ new Set([
 async function protect(tools, agent, mode, signal, presets, preset) {
   const blocked = (name) => delegation.test(name) || mode !== "full" && !readOnly.has(name);
   function names(viewer) {
-    const inspect = tools.definitions ?? tools.getAll;
-    if (typeof inspect !== "function") throw new UnsafeSession();
+    if (typeof tools.getAll !== "function") throw new UnsafeSession();
     let list2;
-    if (viewer) list2 = inspect.call(tools, viewer);
+    if (viewer) list2 = tools.getAll(viewer);
     else {
       try {
-        list2 = inspect.call(tools);
+        list2 = tools.getAll();
       } catch {
         return void 0;
       }
@@ -1187,7 +1185,7 @@ async function openSession(ctx, config, contextId, signal, profileId = profileNa
   const preset = presets && (await presets.resolve()).id;
   signal.throwIfAborted();
   if (presets && !preset) throw new UnsafeSession();
-  const selected = await service(ctx, "agentDefaultModel")?.currentSelection();
+  const selected = config.model && config.provider ? void 0 : await service(ctx, "agentDefaultModel")?.currentSelection();
   signal.throwIfAborted();
   const model = config.model || selected?.model;
   const provider = config.provider || selected?.provider;
@@ -1298,15 +1296,16 @@ var RpcError = class extends Error {
     this.code = code;
   }
 };
-function status(state, contextId, text2) {
-  const value = { state: `TASK_STATE_${state}`, timestamp: (/* @__PURE__ */ new Date()).toISOString() };
+function status(state, contextId, text2, now) {
+  const value = { state: `TASK_STATE_${state}`, timestamp: new Date(now).toISOString() };
   if (text2) value.message = { messageId: randomUUID4(), role: "ROLE_AGENT", contextId, parts: [{ text: text2 }] };
   return value;
 }
 function update(rec, state, text2) {
   const { task } = rec;
   rec.order = rec.nextOrder();
-  task.status = status(state, task.contextId, text2);
+  rec.updatedAt = Date.now();
+  task.status = status(state, task.contextId, text2, rec.updatedAt);
   if (state === "COMPLETED") task.artifacts = [{ artifactId: randomUUID4(), parts: [{ text: text2 }] }];
   if (state !== "WORKING") {
     clearTimeout(rec.timer);
@@ -1414,12 +1413,14 @@ var Tasks = class {
       this.lanes.set(contextId, lane);
     }
     const id = taskId ?? randomUUID4();
-    const task = { id, contextId, status: status("SUBMITTED", contextId) };
+    const updatedAt = Date.now();
+    const task = { id, contextId, status: status("SUBMITTED", contextId, void 0, updatedAt) };
     const rec = {
       task,
       controller: new AbortController(),
       listeners: reservation?.listeners ?? prior?.listeners ?? /* @__PURE__ */ new Set(),
       maxSubscribers: this.limits.subscribers,
+      updatedAt,
       order: ++this.sequence,
       nextOrder: () => ++this.sequence
     };
@@ -1660,10 +1661,10 @@ function list(tasks, p) {
   }
   let totalSize = 0;
   const remaining = [];
-  for (const { task, order } of tasks.records.values()) {
+  for (const { task, order, updatedAt } of tasks.records.values()) {
     if (p.contextId && task.contextId !== p.contextId) continue;
     if (p.status && task.status.state !== p.status) continue;
-    const time = Date.parse(task.status.timestamp);
+    const time = updatedAt;
     if (!Number.isFinite(time) || time < since) continue;
     totalSize++;
     if (cursor && (time > cursor.time || time === cursor.time && order >= cursor.order)) continue;
@@ -1749,14 +1750,9 @@ var inject = ["tools"];
 async function rejection(ctx, req, peer) {
   const connection = service(ctx, "connection");
   if (connection) {
-    if (typeof connection.requestRejection !== "function") {
-      const admitted = peer ?? (await connection.admit?.(req))?.peer;
-      return admitted?.principal?.kind === "owner" ? 0 : 403;
-    }
-    const denied = await connection.requestRejection(req);
-    if (denied != null) return denied === 401 ? 401 : 403;
-    if (connection.admit && (await connection.admit(req))?.peer?.principal?.kind !== "owner") return 403;
-    return 0;
+    const admitted = peer ? { peer } : await connection.admit?.(req);
+    if (admitted?.rejection === 401) return 401;
+    return admitted?.peer?.principal?.kind === "owner" ? 0 : 403;
   }
   const { host, origin } = req.headers;
   if (!loopback(req.socket.remoteAddress) || !host || !origin) return 403;
@@ -1791,7 +1787,7 @@ function mount(ctx, store) {
     for (const remove of routes.splice(0).reverse()) remove();
   }
   function origin() {
-    return web.getOrigin?.() ?? `${web.protocol || "http:"}//${web.host || "127.0.0.1"}:${web.port}`;
+    return web.getOrigin();
   }
   function prepare() {
     signal.throwIfAborted();
