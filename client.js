@@ -476,6 +476,8 @@
     "tooLarge"
   ]);
   var permissionModes = ["safe", "full"];
+  var advancedErrors = /* @__PURE__ */ new Set(["dirError", "urlError", "invalid", "secretConflict"]);
+  var defaultPeer = { enabled: true, timeoutSeconds: 120 };
   function knownMode(mode) {
     return permissionModes.includes(mode);
   }
@@ -533,7 +535,16 @@
         test: IconLinkOutlineRegular,
         remove: IconTrashOutlineRegular
       };
-      const { useState, useEffect, useRef } = React;
+      const {
+        useState,
+        useEffect,
+        useRef,
+        useId,
+        useCallback,
+        useMemo,
+        useLayoutEffect,
+        useSyncExternalStore
+      } = React;
       function CopyValue({ label, value, t }) {
         const [feedback, setFeedback] = useState("");
         const code = useRef(null);
@@ -594,7 +605,7 @@
             if (!button?.hasAttribute("aria-describedby")) return;
             if (target === window || target.contains(button)) setDismissing(true);
           }
-          window.addEventListener("scroll", onScroll, true);
+          window.addEventListener("scroll", onScroll, { capture: true, passive: true });
           return () => window.removeEventListener("scroll", onScroll, true);
         }, [disabled]);
         useEffect(() => {
@@ -629,10 +640,10 @@
         const [open, setOpen] = useState(false);
         const trigger = useRef(null);
         const rows = useRef([]);
-        const id2 = React.useId();
+        const id2 = useId();
         const valid = knownMode(mode);
         const value = t(valid ? mode : "unknownMode");
-        const close = React.useCallback((restoreFocus = true) => {
+        const close = useCallback((restoreFocus = true) => {
           setOpen(false);
           if (restoreFocus) trigger.current?.focus({ preventScroll: true });
         }, []);
@@ -743,14 +754,13 @@
         const [enabled, setEnabled] = useState(Boolean(entry.enabled));
         const [clear, setClear] = useState(false);
         const password = useRef(null);
-        const tokenId = React.useId();
+        const tokenId = useId();
         const advanced = useRef(null);
         const actions = useRef(null);
         const customized = entry.customWorkspace || entry.provider || entry.model || entry.publicUrl || entry.skills?.length || entry.timeoutSeconds !== 1800;
         useEffect(() => {
           if (!error) return;
-          if (advanced.current && ["dirError", "urlError", "invalid", "secretConflict"].includes(error))
-            advanced.current.open = true;
+          if (advanced.current && advancedErrors.has(error)) advanced.current.open = true;
           actions.current?.scrollIntoView?.({ block: "nearest" });
         }, [error]);
         const field = (key, props = {}) => /* @__PURE__ */ React.createElement("label", { className: "a2a-field" }, t(key), /* @__PURE__ */ React.createElement(Input, { className: "a2a-input", name: key, defaultValue: entry[key] ?? "", ...props }));
@@ -854,7 +864,7 @@
       }
       function Details({ peer, result, t, close }) {
         const ref = useRef(null);
-        React.useLayoutEffect(() => {
+        useLayoutEffect(() => {
           const dialog = ref.current;
           dialog.showModal();
           const escape = (event) => {
@@ -886,8 +896,8 @@
         );
       }
       function Settings({ t, locale }) {
-        const language = React.useSyncExternalStore(
-          React.useCallback((fn) => locale.subscribe?.(fn) ?? (() => {
+        const language = useSyncExternalStore(
+          useCallback((fn) => locale.subscribe?.(fn) ?? (() => {
           }), [locale]),
           () => locale.getSnapshot?.()?.active || "en"
         );
@@ -899,11 +909,11 @@
         const [results, setResults] = useState({});
         const [selectedId, select] = useState(null);
         const selected = selectedId ? data?.agents.find((peer) => peer.id === selectedId) : null;
-        const lastInboundAt = React.useMemo(
+        const lastInboundAt = useMemo(
           () => data?.lastInbound ? new Date(data.lastInbound.at).toLocaleString(language) : "",
           [data?.lastInbound?.at, language]
         );
-        const close = React.useCallback(() => select(null), []);
+        const close = useCallback(() => select(null), []);
         function cacheResult(peer, result) {
           setResults((prev) => ({ ...prev, [peer.id]: result }));
         }
@@ -1006,7 +1016,7 @@
           ));
         }
         const editor = (entry, inbound = false) => /* @__PURE__ */ React.createElement(Editor, { ...{ entry, inbound, t, busy, error }, onSave: run, onCancel: () => change(null) });
-        return /* @__PURE__ */ React.createElement("div", { className: "wc-a2a", lang: language }, /* @__PURE__ */ React.createElement("div", { className: "a2a-row a2a-toolbar" }, /* @__PURE__ */ React.createElement("h3", null, t("outbound")), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions" }, /* @__PURE__ */ React.createElement(Tooltip, { label: t("refreshAll"), side: "top", portal: true }, action("refresh", () => run())), action("add", () => change("new")))), !data && busy && t("loading"), error && !editing && /* @__PURE__ */ React.createElement("div", { role: "alert", className: "a2a-alert" }, t(error)), data && /* @__PURE__ */ React.createElement(React.Fragment, null, data.cleanupWarning && /* @__PURE__ */ React.createElement("span", { role: "status" }, t("cleanupWarning")), editing === "new" && editor({ enabled: true, timeoutSeconds: 120 }), !data.agents.length && !editing && /* @__PURE__ */ React.createElement("span", null, t("empty")), data.agents.map((a) => {
+        return /* @__PURE__ */ React.createElement("div", { className: "wc-a2a", lang: language }, /* @__PURE__ */ React.createElement("div", { className: "a2a-row a2a-toolbar" }, /* @__PURE__ */ React.createElement("h3", null, t("outbound")), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions" }, /* @__PURE__ */ React.createElement(Tooltip, { label: t("refreshAll"), side: "top", portal: true }, action("refresh", () => run())), action("add", () => change("new")))), !data && busy && t("loading"), error && !editing && /* @__PURE__ */ React.createElement("div", { role: "alert", className: "a2a-alert" }, t(error)), data && /* @__PURE__ */ React.createElement(React.Fragment, null, data.cleanupWarning && /* @__PURE__ */ React.createElement("span", { role: "status" }, t("cleanupWarning")), editing === "new" && editor(defaultPeer), !data.agents.length && !editing && /* @__PURE__ */ React.createElement("span", null, t("empty")), data.agents.map((a) => {
           const result = results[a.id];
           return /* @__PURE__ */ React.createElement("section", { key: a.id }, editing === a.id ? editor(a) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-row" }, /* @__PURE__ */ React.createElement("strong", { title: a.name }, a.name), peerBadge(a, result)), /* @__PURE__ */ React.createElement("span", null, a.url), /* @__PURE__ */ React.createElement("div", { className: "a2a-actions" }, action("test", () => run({ action: "test", value: { id: a.id } })), action("edit", () => change(a.id)), action("remove", () => setPendingDelete((current) => current ?? a)))));
         }), /* @__PURE__ */ React.createElement("h3", null, t("inbound")), /* @__PURE__ */ React.createElement("section", null, editing === "server" ? editor(data.server, true) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "a2a-row" }, /* @__PURE__ */ React.createElement("strong", { title: data.server.name }, data.server.name), /* @__PURE__ */ React.createElement(

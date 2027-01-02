@@ -6,7 +6,6 @@ import {
   checkTokenTransport,
   PublicError,
   secretPatterns,
-  assertPublic,
   assertNoSecretPatterns,
   service,
 } from './config.js'
@@ -75,16 +74,22 @@ const identifiers = new Set([
   'artifactId',
 ])
 const capabilities = ['streaming', 'pushNotifications', 'extendedAgentCard', 'stateTransitionHistory']
-export function redact(value, secrets) {
-  const ordered = secretPatterns(secrets)
+const capabilitySet = new Set(capabilities)
+const localStatuses = new Set(['error', 'timeout', 'aborted'])
+function redactWithPatterns(value, ordered) {
+  if (!ordered.length) return value
   function visit(v, key) {
     if (Array.isArray(v)) return v.map(item => visit(item, key))
-    if (object(v)) return Object.fromEntries(Object.entries(v).map(([k, item]) => [k, visit(item, k)]))
-    if (typeof v !== 'string') return v
+    if (object(v)) {
+      const out = {}
+      for (const k of Object.keys(v)) out[k] = visit(v[k], k)
+      return out
+    }
+    if (typeof v !== 'string' || !v) return v
     // Only closed-set values from the plugin's projection are exempt, never arbitrary text.
     if (key === 'mode' && (v === 'safe' || v === 'full')) return v
-    if (key === 'status' && (states.has(v) || ['error', 'timeout', 'aborted'].includes(v))) return v
-    if (key === 'capabilities' && capabilities.includes(v)) return v
+    if (key === 'status' && (states.has(v) || localStatuses.has(v))) return v
+    if (key === 'capabilities' && capabilitySet.has(v)) return v
     for (const needle of ordered) {
       if (!v.includes(needle)) continue
       check(!identifiers.has(key), 'Credential conflicts with an identifier', 'secretConflict')
@@ -93,6 +98,9 @@ export function redact(value, secrets) {
     return v
   }
   return visit(value)
+}
+export function redact(value, secrets) {
+  return redactWithPatterns(value, secretPatterns(secrets))
 }
 function object(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -109,17 +117,16 @@ const maxStreams = 32,
   perAgent = 8
 function reserveStream(streams, peer) {
   const agent = peer.id ?? peer.name
-  check(
-    streams.size < maxStreams && [...streams].filter(s => s.agent === agent).length < perAgent,
-    'Background stream limit reached',
-  )
+  let count = 0
+  for (const s of streams) if (s.agent === agent) count++
+  check(streams.size < maxStreams && count < perAgent, 'Background stream limit reached')
   const slot = { agent, url: peer.url, controller: new AbortController() }
   streams.add(slot)
   return slot
 }
 // Only admission belongs to the caller. Once accepted, closing the HTTP
 // connection on a local wait timeout can fail an otherwise healthy remote task.
-async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, tracking) {
+async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, tracking, precomputed) {
   const { signal } = options
   signal.throwIfAborted()
   const slot = reserveStream(streams, peer)
@@ -135,12 +142,12 @@ async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, t
   try {
     const res = await fetch(rpc, {
       ...options,
-      signal: AbortSignal.any([slot.controller.signal, lifecycle].filter(Boolean)),
+      signal: lifecycle ? AbortSignal.any([slot.controller.signal, lifecycle]) : slot.controller.signal,
     })
     if (!res.ok || !res.headers.get('content-type')?.startsWith('text/event-stream'))
       return await readJSON(res)
     // This send’s credential set is complete. Reuse its encodings only within this stream.
-    const patterns = secretPatterns(secrets)
+    const patterns = precomputed ?? secretPatterns(secrets)
     const first = Promise.withResolvers()
     function accept(body) {
       const task = body.result.task
@@ -185,7 +192,8 @@ async function readStream(response, id, patterns, slot, onFirst) {
         if (line.startsWith('data:')) fields.push(line.slice(5))
         continue
       }
-      const data = fields.join('\n')
+      if (!fields.length) continue
+      const data = fields.length === 1 ? fields[0] : fields.join('\n')
       fields.length = 0
       if (!data) continue
       const body = JSON.parse(data)
@@ -233,9 +241,10 @@ function checkRPC(body, id) {
   if (code === -32002) throw new PublicError(`${prefix}: Task already terminal or not cancelable.`, 'taskNotCancelable')
   throw new PublicError(prefix)
 }
-async function cardAt(url, token, signal, retry404) {
+async function cardAt(url, token, signal, retry404, nextToken) {
   for (let n = 0; n <= 4; n++) {
-    const res = await fetch(url, { headers: headers(url, token), redirect: 'manual', signal })
+    const activeToken = nextToken ? await nextToken(signal) : token
+    const res = await fetch(url, { headers: headers(url, activeToken), redirect: 'manual', signal })
     if (retry404 && res.status === 404) {
       await res.body?.cancel()
       return undefined
@@ -255,11 +264,24 @@ export async function discover(
   streams = new Set(),
   lifecycle,
   secrets = [token],
+  authorize,
 ) {
+  let freshToken = token
+  let usedInitial = false
+  async function nextToken(sig) {
+    if (!authorize) return freshToken
+    if (!usedInitial) {
+      usedInitial = true
+      return freshToken
+    }
+    freshToken = await authorize(sig)
+    return freshToken
+  }
   const base = peer.url.replace(/\/\.well-known\/agent(?:-card)?\.json$/, '').replace(/\/+$/, '')
   const primary = httpURL(`${base}/.well-known/agent-card.json`)
-  let card = await cardAt(primary, token, signal, true)
-  if (card === undefined) card = await cardAt(httpURL(`${base}/.well-known/agent.json`), token, signal, false)
+  let card = await cardAt(primary, freshToken, signal, true, nextToken)
+  if (card === undefined)
+    card = await cardAt(httpURL(`${base}/.well-known/agent.json`), freshToken, signal, false, nextToken)
   check(
     object(card) &&
       typeof card.name === 'string' &&
@@ -278,39 +300,45 @@ export async function discover(
   )
   const rpc = httpURL(iface?.url || card.url || base)
   check(rpc.origin === primary.origin, 'Cross-origin RPC rejected', 'crossError')
-  assertPublic([peer.name, peer.url, rpc.href, iface?.tenant], [token])
-  const auth = headers(rpc, token)
-  const summary = redact(
-    {
-      name: peer.name,
-      online: true,
-      remoteName: card.name.slice(0, 128),
-      description: typeof card.description === 'string' ? card.description : '',
-      capabilities: capabilities.filter(k => object(card.capabilities) && card.capabilities[k] === true),
-      skills: skills(card),
-    },
-    [token],
-  )
+  const remoteName = card.name.slice(0, 128)
+  const tokenPatterns = secretPatterns([freshToken])
+  assertNoSecretPatterns([peer.name, peer.url, rpc.href, iface?.tenant, remoteName], tokenPatterns)
+  const auth = headers(rpc, freshToken)
+  let summary
   return {
-    summary,
-    async call(method, params, { signal: requestSignal = signal, tracking = {} } = {}) {
+    get summary() {
+      return (summary ??= redactWithPatterns(
+        {
+          name: peer.name,
+          online: true,
+          remoteName,
+          description: typeof card.description === 'string' ? card.description : '',
+          capabilities: capabilities.filter(k => object(card.capabilities) && card.capabilities[k] === true),
+          skills: skills(card),
+        },
+        tokenPatterns,
+      ))
+    },
+    async call(method, params, { signal: requestSignal = signal, tracking = {}, patterns, token: overrideToken } = {}) {
       const id = randomUUID()
       if (typeof iface?.tenant === 'string' && iface.tenant) params.tenant = iface.tenant
       const stream = method === 'SendMessage' && card.capabilities?.streaming === true
       if (stream) method = 'SendStreamingMessage'
+      const activeToken = overrideToken ?? freshToken
+      const activeAuth = activeToken === freshToken ? auth : headers(rpc, activeToken)
       const options = {
         method: 'POST',
         redirect: 'error',
         signal: requestSignal,
         headers: {
-          ...auth,
+          ...activeAuth,
           accept: stream ? 'text/event-stream' : 'application/json',
           'content-type': 'application/json',
         },
         body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
       }
       const body = stream
-        ? await streamPost(rpc, options, peer, id, streams, lifecycle, secrets, tracking)
+        ? await streamPost(rpc, options, peer, id, streams, lifecycle, secrets, tracking, patterns)
         : await readJSON(await fetch(rpc, options))
       checkRPC(body, id)
       return body.result?.task ?? body.result?.message ?? body.result
@@ -319,15 +347,22 @@ export async function discover(
 }
 
 function parts(item) {
-  const texts = []
-  item?.parts?.forEach(p => {
-    if (typeof p.text === 'string' && p.text) texts.push(p.text)
-  })
-  return texts.join('\n')
+  const list = item?.parts
+  if (list == null) return ''
+  check(Array.isArray(list), 'Invalid A2A response')
+  let out = ''
+  for (const p of list) {
+    if (typeof p.text === 'string' && p.text) out = out ? `${out}\n${p.text}` : p.text
+  }
+  return out
 }
 function identifierValues(value) {
   const values = [value?.id, value?.taskId, value?.contextId]
-  value?.artifacts?.forEach(a => values.push(a?.artifactId))
+  const artifacts = value?.artifacts
+  if (artifacts != null) {
+    check(Array.isArray(artifacts), 'Invalid A2A response')
+    for (const a of artifacts) values.push(a?.artifactId)
+  }
   return values
 }
 function result(value, contextId, taskId) {
@@ -361,24 +396,56 @@ function validId(id) {
 }
 function deadline(seconds, ...signals) {
   check(Number.isInteger(seconds) && seconds >= 1 && seconds <= 86400, 'Invalid timeout')
-  return AbortSignal.any([AbortSignal.timeout(seconds * 1000), ...signals.filter(Boolean)])
+  const active = [AbortSignal.timeout(seconds * 1000)]
+  for (const s of signals) if (s) active.push(s)
+  return active.length === 1 ? active[0] : AbortSignal.any(active)
 }
 async function interruptible(promise, signal) {
+  const work = Promise.resolve(promise)
+  work.catch(() => {})
+  if (!signal) return await work
   signal.throwIfAborted()
   const stopped = Promise.withResolvers()
   const abort = () => stopped.reject(signal.reason)
   signal.addEventListener('abort', abort, { once: true })
   try {
-    return await Promise.race([promise, stopped.promise])
+    return await Promise.race([work, stopped.promise])
   } finally {
     signal.removeEventListener('abort', abort)
   }
 }
-export async function preview(store, peer, signal, seen = new Set()) {
-  const token = await store.secret(peer)
-  seen.add(token)
+export async function preview(store, peer, signal, seen = new Set(), requireEnabled = false) {
+  const snapshotUrl = peer.url
+  const snapshotRef = peer.tokenRef
+  const requestSignal = deadline(peer.timeoutSeconds, signal)
+  function checkPeer() {
+    check(
+      (!store.agents || store.agents.includes(peer)) &&
+        (!requireEnabled || peer.enabled) &&
+        peer.url === snapshotUrl &&
+        peer.tokenRef === snapshotRef,
+      'Unknown or disabled agent',
+      'stalePeer',
+    )
+  }
+  async function authorize(sig) {
+    sig.throwIfAborted()
+    checkPeer()
+    let fresh
+    try {
+      fresh = await interruptible(store.secret(peer), sig)
+    } catch (error) {
+      if (!sig.aborted) checkPeer()
+      throw error
+    }
+    seen.add(fresh)
+    sig.throwIfAborted()
+    checkPeer()
+    return fresh
+  }
   try {
-    const { summary } = await discover(peer, token, deadline(peer.timeoutSeconds, signal))
+    const token = await authorize(requestSignal)
+    const { summary } = await discover(peer, token, requestSignal, new Set(), undefined, [token], authorize)
     return summary
   } catch (error) {
     if (error instanceof PublicError) throw error
@@ -453,6 +520,7 @@ function reserve(lanes, contexts, peerKey, session, args) {
   }
   turn.lane.waiting.add(turn)
   advance(turn.lane)
+  turn.immediate = turn.lane.active.has(turn)
   return turn
 }
 
@@ -508,9 +576,13 @@ function track(tasks, key, turn, last, stream, wait, query) {
           if (!pending.has(answer.status)) return task.settle(answer)
           task.last = answer
         } catch (error) {
-          // A peer confirming the task no longer exists (-32001) or rejecting
-          // the active sync wait must release the lane instead of wedging it.
-          if (error instanceof PublicError && (error.code === 'taskNotFound' || task.waiting)) {
+          // Transient local credential lookup errors must not drop an accepted task or release its lane.
+          if (error instanceof PublicError && error.code === 'credentials') {
+            // Retry with backoff until credentials recover, the peer becomes stale, or the waiter times out.
+          } else if (
+            error instanceof PublicError &&
+            (error.code === 'taskNotFound' || error.code === 'stalePeer' || task.waiting)
+          ) {
             task.waiting = false
             return task.fail(error)
           }
@@ -561,9 +633,16 @@ export function createTools(store, lifecycle, ctx) {
     { once: true },
   )
 
+  function abortStreams(peer, taskId) {
+    const agent = peer.id ?? peer.name
+    for (const slot of streams) {
+      if (slot.agent === agent && slot.url === peer.url && slot.taskId === taskId) slot.controller.abort()
+    }
+  }
+
   // Subscribe only when the tool returns without a final answer. The same done
   // promise is resolved exactly once, even when a manual query wins an EOF race.
-  function notifyWhenDone(task, owner, peer, secrets) {
+  function notifyWhenDone(task, owner, peer, state) {
     if (!owner.ref) return
     task.done.then(async answer => {
       // The peer can emit CANCELED on SSE before replying to CancelTask. Wait
@@ -574,10 +653,10 @@ export function createTools(store, lifecycle, ctx) {
       const agents = ctx && service(ctx, 'agents')
       const live = agents ? agents.get?.(owner.id) : owner.ref
       if (!live || live !== owner.ref) return
-      const state = live.ctx?.fiber?.state
-      if (state !== undefined && state !== 2) return
-      const { status, task_id, context_id, reply, artifacts } = redact(answer, secrets)
-      const summary = redact(`A2A ${peer.name}: ${status}`, secrets)
+      const fiberState = live.ctx?.fiber?.state
+      if (fiberState !== undefined && fiberState !== 2) return
+      const { status, task_id, context_id, reply, artifacts } = redactWithPatterns(answer, state.patterns)
+      const summary = redactWithPatterns(`A2A ${peer.name}: ${status}`, state.patterns)
       const text = [summary, frame(JSON.stringify({ task_id, context_id })), reply, artifacts]
         .filter(Boolean).join('\n')
       const msg = {
@@ -592,19 +671,17 @@ export function createTools(store, lifecycle, ctx) {
     })
   }
 
-  async function invoke(name, args, exec, seen) {
-    const enabled = store.agents.filter(a => a.enabled)
+  async function invoke(name, args, exec, seen, state) {
     if (name === 'a2a_list') {
-      for (const secret of (await store.secrets?.()) ?? []) seen.add(secret)
+      const listSignal = lifecycle && exec.signal ? AbortSignal.any([lifecycle, exec.signal]) : lifecycle || exec.signal
+      if (store.secrets) {
+        for (const secret of (await interruptible(store.secrets(), listSignal)) ?? []) seen.add(secret)
+      }
+      const enabled = store.agents.filter(a => a.enabled)
       return Promise.all(
         enabled.map(async peer => {
           try {
-            const summary = await preview(
-              store,
-              peer,
-              AbortSignal.any([lifecycle, exec.signal].filter(Boolean)),
-              seen,
-            )
+            const summary = await preview(store, peer, listSignal, seen, true)
             // The settings drawer shows full prose. Keep the model's catalog bounded.
             return { ...summary, description: summary.description.slice(0, 1024) }
           } catch (error) {
@@ -614,33 +691,137 @@ export function createTools(store, lifecycle, ctx) {
         }),
       )
     }
-    const peer = enabled.find(a => a.name === args.agent)
+    const peer = store.agents.find(a => a.enabled && a.name === args.agent)
     check(peer, 'Unknown or disabled agent')
+    const snapshotUrl = peer.url
+    const snapshotRef = peer.tokenRef
+    function verifyPeer() {
+      check(
+        store.agents.includes(peer) &&
+          peer.enabled &&
+          peer.name === args.agent &&
+          peer.url === snapshotUrl &&
+          peer.tokenRef === snapshotRef,
+        'Unknown or disabled agent',
+        'stalePeer',
+      )
+    }
     const send = name === 'a2a_send'
     if (send) {
       check(typeof args.message === 'string' && args.message.trim(), 'Message required')
       check(args.context_id === undefined || validId(args.context_id), 'Invalid context_id')
     } else check(validId(args.task_id), 'Invalid task_id')
-    const signal = deadline(args.timeout_seconds ?? peer.timeoutSeconds, exec.signal, lifecycle)
+    const timeoutSignal = deadline(args.timeout_seconds ?? peer.timeoutSeconds, lifecycle)
+    const signal = exec.signal ? AbortSignal.any([timeoutSignal, exec.signal]) : timeoutSignal
     const owner = { ref: exec.agent, id: exec.agent?.id }
     const session = owner.ref?.session?.id || owner.id || exec.sessionId
     const peerKey = JSON.stringify([peer.id ?? peer.name, peer.url])
     const taskKey = id => JSON.stringify([peerKey, id])
     const turn = send ? reserve(lanes, contexts, peerKey, session, args) : undefined
     const tracking = { initial: undefined }
-    let sent = false, task
+    let sent = false, task, patterns, currentToken, checked = false
+    let needsSecrets = true
+    function record(secret) {
+      if (typeof secret !== 'string' || !secret || seen.has(secret)) return false
+      seen.add(secret)
+      return true
+    }
+    function syncPatterns() {
+      patterns = state.patterns = secretPatterns(seen)
+    }
+    async function refresh(sig = signal, { full = false } = {}) {
+      sig.throwIfAborted()
+      verifyPeer()
+      const readPeer = async () => {
+        try {
+          return await interruptible(store.secret(peer), sig)
+        } catch (error) {
+          if (!sig.aborted) verifyPeer()
+          throw error
+        }
+      }
+      const readAll = async () => {
+        if (!store.secrets) return []
+        try {
+          return (await interruptible(store.secrets(), sig)) ?? []
+        } catch (error) {
+          if (!sig.aborted) verifyPeer()
+          throw error
+        }
+      }
+      const recordAll = list => {
+        let added = false
+        for (const s of list) if (record(s)) added = true
+        if (added) {
+          changed = true
+          if (patterns) syncPatterns()
+        }
+      }
+      let changed = false
+      let token
+      if (full || needsSecrets) {
+        needsSecrets = true
+        recordAll(await readAll())
+        token = await readPeer()
+        if (record(token)) changed = true
+        needsSecrets = false
+      } else {
+        token = await readPeer()
+        if (token !== currentToken) {
+          recordAll([token])
+          needsSecrets = true
+          recordAll(await readAll())
+          token = await readPeer()
+          if (record(token)) changed = true
+          needsSecrets = false
+        }
+      }
+      sig.throwIfAborted()
+      verifyPeer()
+      currentToken = token
+      if (changed || !patterns) {
+        syncPatterns()
+        if (checked) assertNoSecretPatterns([peer.name, peer.url, turn?.contextId, args.task_id], patterns)
+      }
+      return token
+    }
     try {
-      const token = await store.secret(peer)
-      seen.add(token)
-      for (const secret of (await store.secrets?.()) ?? []) seen.add(secret)
-      if (turn) await interruptible(turn.ready.promise, signal)
+      if (signal.aborted) throw signal.reason
+      let initSignal = timeoutSignal
+      let cancelInit
+      if (exec.signal) {
+        const initAbort = new AbortController()
+        let tick
+        const onAbort = () => {
+          tick = setImmediate(() => initAbort.abort(exec.signal.reason))
+        }
+        exec.signal.addEventListener('abort', onAbort, { once: true })
+        cancelInit = () => {
+          exec.signal.removeEventListener('abort', onAbort)
+          clearImmediate(tick)
+        }
+        initSignal = AbortSignal.any([timeoutSignal, initAbort.signal])
+      }
+      let token
+      try {
+        token = await refresh(initSignal, { full: true })
+      } finally {
+        cancelInit?.()
+      }
+      assertNoSecretPatterns([peer.name, peer.url, turn?.contextId, args.task_id], patterns)
+      checked = true
+      if (turn && !turn.immediate) {
+        await interruptible(turn.ready.promise, signal)
+        token = await refresh(signal, { full: true })
+      }
       signal.throwIfAborted()
       const contextId = turn?.contextId
-      assertPublic([peer.name, peer.url, contextId, args.task_id], seen)
-      const client = await discover(peer, token, signal, streams, lifecycle, seen)
-      async function query(id, signal, contextId, method = 'GetTask') {
-        const value = await client.call(method, { id }, { signal })
-        assertPublic(identifierValues(value), seen)
+      assertNoSecretPatterns([peer.name, peer.url, contextId, args.task_id], patterns)
+      const client = await discover(peer, token, signal, streams, lifecycle, seen, refresh)
+      async function query(id, sig, contextId, method = 'GetTask') {
+        const activeToken = await refresh(sig)
+        const value = await client.call(method, { id }, { signal: sig, token: activeToken })
+        assertNoSecretPatterns(identifierValues(value), patterns)
         const answer = result(value, contextId, id)
         check(answer.task_id === id, 'Mismatched task ID')
         check(!contextId || contextId === answer.context_id, 'Mismatched context ID')
@@ -655,10 +836,7 @@ export function createTools(store, lifecycle, ctx) {
           const answer = await query(args.task_id, signal, active?.last.context_id, cancel ? 'CancelTask' : 'GetTask')
           if (cancel) {
             check(answer.status === 'TASK_STATE_CANCELED', 'Remote cancellation not confirmed')
-            for (const slot of streams) {
-              if (slot.agent === (peer.id ?? peer.name) && slot.url === peer.url && slot.taskId === args.task_id)
-                slot.controller.abort()
-            }
+            abortStreams(peer, args.task_id)
           }
           if (!pending.has(answer.status)) {
             markDelivered(taskKey(args.task_id))
@@ -667,10 +845,7 @@ export function createTools(store, lifecycle, ctx) {
           return answer
         } catch (error) {
           if (active && error instanceof PublicError && error.code === 'taskNotFound') {
-            for (const slot of streams) {
-              if (slot.agent === (peer.id ?? peer.name) && slot.url === peer.url && slot.taskId === args.task_id)
-                slot.controller.abort()
-            }
+            abortStreams(peer, args.task_id)
             active.fail(error)
           }
           throw error
@@ -680,17 +855,18 @@ export function createTools(store, lifecycle, ctx) {
         }
       }
       const wait = args.wait !== false
+      const activeToken = await refresh(signal)
       signal.throwIfAborted()
       sent = true
       const params = {
         message: { role: 'ROLE_USER', messageId: randomUUID(), contextId, parts: [{ text: args.message }] },
         configuration: { returnImmediately: !wait },
       }
-      const value = await client.call('SendMessage', params, { tracking })
+      const value = await client.call('SendMessage', params, { tracking, patterns, token: activeToken })
       // Pending SSE tasks were already checked and projected before admission.
       let last = tracking.initial
       if (!last) {
-        assertPublic(identifierValues(value), seen)
+        assertNoSecretPatterns(identifierValues(value), patterns)
         last = result(value, contextId)
       }
       turn.bind(last.context_id)
@@ -700,23 +876,23 @@ export function createTools(store, lifecycle, ctx) {
       check(!tasks.has(key), 'Duplicate active task ID')
       task = track(tasks, key, turn, last, tracking.stream, wait, query)
       if (!wait) {
-        if (tracking.stream) notifyWhenDone(task, owner, peer, seen)
+        if (tracking.stream) notifyWhenDone(task, owner, peer, state)
         return last
       }
       return await interruptible(task.done, signal)
     } catch (error) {
-      if (!signal.aborted) throw error
+      if (error?.code === 'secretConflict' || !signal.aborted) throw error
       const last = task?.last
       if (task) {
         task.waiting = false
         if (tracking.stream && signal.reason?.name === 'TimeoutError')
-          notifyWhenDone(task, owner, peer, seen)
+          notifyWhenDone(task, owner, peer, state)
       }
       return {
         ...last,
         status: signal.reason?.name === 'TimeoutError' ? 'timeout' : 'aborted',
-        task_id: last?.task_id ?? args.task_id ?? null,
-        context_id: last?.context_id ?? turn?.contextId ?? null,
+        task_id: last?.task_id ?? (checked ? args.task_id ?? null : null),
+        context_id: last?.context_id ?? (checked ? turn?.contextId ?? null : null),
         ...(send && {
           remote_status: !sent ? 'not_sent' : task?.remoteStatus ?? 'unknown',
           retry_safe: !sent,
@@ -736,14 +912,15 @@ export function createTools(store, lifecycle, ctx) {
       output: { schema: { type: 'string' }, render: (_, text) => [{ type: 'text', text }] },
       async execute(args = {}, exec = {}) {
         const seen = new Set()
+        const state = {}
         try {
           check(
             Object.keys(args).every(k => Object.hasOwn(properties, k)),
             'Unexpected parameter',
           )
-          const value = await invoke(name, args, exec, seen)
+          const value = await invoke(name, args, exec, seen, state)
           // A completed call must not depend on a second credential lookup.
-          const safe = redact(value, seen)
+          const safe = state.patterns ? redactWithPatterns(value, state.patterns) : redact(value, seen)
           if (name === 'a2a_list')
             return JSON.stringify(
               safe.map(({ name, online, ...details }) =>
@@ -752,12 +929,13 @@ export function createTools(store, lifecycle, ctx) {
             )
           return JSON.stringify(safe)
         } catch (error) {
+          const message = error instanceof PublicError ? error.message : 'A2A request failed'
           return JSON.stringify({
             status: 'error',
             task_id: null,
             context_id: null,
             reply: frame(''),
-            error: redact(error instanceof PublicError ? error.message : 'A2A request failed', seen),
+            error: state.patterns ? redactWithPatterns(message, state.patterns) : redact(message, seen),
           })
         }
       },

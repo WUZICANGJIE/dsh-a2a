@@ -784,3 +784,55 @@ test('ListTasks avoids re-parsing stored timestamps', async t => {
   assert.equal(listed.tasks.length, 20)
   assert.equal(dateParse.mock.callCount(), 0)
 })
+
+test('single-read origin inspection blocks changing accessors and self-cycles in both modes', async t => {
+  const onceOrigin = (name, denied) => {
+    let reads = 0
+    return {
+      name,
+      get origin() {
+        return ++reads === 1 ? denied : undefined
+      },
+      get reads() {
+        return reads
+      },
+    }
+  }
+  for (const mode of ['safe', 'full']) {
+    const ctx = host()
+    const tasks = new Tasks(ctx, { ...config, mode })
+    t.after(() => tasks.close())
+    assert.equal((await tasks.start('origin', 'hello').done).status.state, 'TASK_STATE_COMPLETED')
+
+    const direct = onceOrigin('read', { name: 'reviewer', guidance: { section: 'tool:subagent' } })
+    assert.ok(ctx.guard({ name: 'read', definition: direct }), `${mode}: direct changing origin`)
+    assert.equal(direct.reads, 1)
+
+    const inner = onceOrigin('grep', { name: 'a2a_send' })
+    const chained = onceOrigin('read', inner)
+    assert.ok(ctx.guard({ name: 'read', definition: chained }), `${mode}: nested changing origin`)
+    assert.equal(chained.reads, 1)
+    assert.equal(inner.reads, 1)
+
+    const cycle = { name: 'read' }
+    cycle.origin = cycle
+    assert.ok(ctx.guard({ name: 'read', definition: cycle }), `${mode}: self-cycle origin`)
+
+    // Also verify catalog inspection during protect() catches a changing origin accessor.
+    const catalogCtx = host()
+    let masked = []
+    catalogCtx.alter = tools => {
+      const hidden = onceOrigin('read', { name: 'subagent' })
+      tools.getAll = () => [hidden, { name: 'grep' }].filter(d => !masked.includes(d.name))
+      tools.restrict = policy => {
+        masked = policy.deny
+        return () => {}
+      }
+    }
+    const catalogTasks = new Tasks(catalogCtx, { ...config, mode })
+    t.after(() => catalogTasks.close())
+    assert.equal((await catalogTasks.start('catalog-origin', 'hello').done).status.state, 'TASK_STATE_COMPLETED')
+    assert.ok(masked.includes('read'), `${mode}: catalog changing origin must be denied`)
+    assert.ok(catalogCtx.guard({ name: 'read' }), `${mode}: denied catalog name stays guarded`)
+  }
+})

@@ -18,6 +18,15 @@ const readOnly = new Set([
   'web_fetch',
 ])
 
+const ptcDelegation = [
+  'a2a_list', 'a2a_send', 'a2a_task', 'a2a_cancel',
+  'subagent', 'subagent_fork', 'send_message', 'session_send_message',
+  'team_task_create', 'team_task_update', 'create_goal', 'update_goal',
+  'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view',
+  'plugin_manager', 'cordis_inspect',
+]
+const earlyStopReasons = new Set(['blocked', 'error', 'aborted'])
+
 function forbiddenName(name, mode) {
   return delegation.test(name) || (mode !== 'full' && !readOnly.has(name))
 }
@@ -25,11 +34,16 @@ function forbiddenName(name, mode) {
 // DSH's subagent tool has a configurable name, but shares a guidance
 // section across providers. Execution-host wrappers may carry it on origin.
 function forbidden(tool, mode) {
-  const seen = new Set()
-  for (let current = tool; current; current = current.origin) {
+  if (!tool) return false
+  if (tool.guidance?.section === 'tool:subagent' || forbiddenName(tool.name, mode)) return true
+  let current = tool.origin
+  if (!current) return false
+  const seen = new Set([tool])
+  while (current) {
     if (seen.has(current) || current.guidance?.section === 'tool:subagent') return true
     if (forbiddenName(current.name, mode)) return true
     seen.add(current)
+    current = current.origin
   }
   return false
 }
@@ -78,9 +92,15 @@ async function protect(tools, agent, mode, signal, presets, preset) {
       }
       if (list === undefined) return undefined
     }
-    if (!Array.isArray(list) || list.some(d => !d || typeof d.name !== 'string')) throw new UnsafeSession()
-    for (const tool of list) if (forbidden(tool, mode)) masked.add(tool.name)
-    return list.map(d => d.name)
+    if (!Array.isArray(list)) throw new UnsafeSession()
+    const out = new Array(list.length)
+    for (let i = 0; i < list.length; i++) {
+      const tool = list[i]
+      if (!tool || typeof tool.name !== 'string') throw new UnsafeSession()
+      if (forbidden(tool, mode)) masked.add(tool.name)
+      out[i] = tool.name
+    }
+    return out
   }
   let scoped = names(agent)
   const ptc = preset === 'ptc' && scoped.length === 1 && scoped[0] === 'run_code'
@@ -118,13 +138,7 @@ async function protect(tools, agent, mode, signal, presets, preset) {
   // The PTC catalog hides preset-local bindings. Deny known delegation
   // routes by name before SDK generation; the guard also covers later aliases.
   if (mode === 'full' && ptc) {
-    for (const name of [
-      'a2a_list', 'a2a_send', 'a2a_task', 'a2a_cancel',
-      'subagent', 'subagent_fork', 'send_message', 'session_send_message',
-      'team_task_create', 'team_task_update', 'create_goal', 'update_goal',
-      'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view',
-      'plugin_manager', 'cordis_inspect',
-    ]) inherited.add(name)
+    for (const name of ptcDelegation) inherited.add(name)
   }
   // run_code is reserved: restrict() accepts bindings, not the PTC entry.
   const deny = [...new Set([...scoped, ...inherited, ...masked])].filter(n => n !== 'run_code' && blocked(n))
@@ -261,7 +275,7 @@ export async function turn(ctx, entry, text, signal) {
       type === 'turn/end' &&
       owner == null &&
       data.turn === current &&
-      ['blocked', 'error', 'aborted'].includes(data.reason?.kind)
+      earlyStopReasons.has(data.reason?.kind)
     )
       reason = data.reason.kind
     if (owner == null || data.turn !== owner) return

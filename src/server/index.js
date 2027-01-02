@@ -17,8 +17,13 @@ async function rejection(ctx, req, peer) {
   const { host, origin } = req.headers
   if (!loopback(req.socket.remoteAddress) || !host || !origin) return 403
   const expected = `${req.socket.encrypted ? 'https' : 'http'}://${host}`
-  if (origin !== expected || !URL.canParse(expected)) return 403
-  const url = new URL(expected)
+  if (origin !== expected) return 403
+  let url
+  try {
+    url = new URL(expected)
+  } catch {
+    return 403
+  }
   return url.origin === expected && loopback(url.hostname) ? 0 : 403
 }
 
@@ -54,18 +59,16 @@ function mount(ctx, store) {
     signal.throwIfAborted()
     if (routes.length) return
     try {
-      for (const path of ['/.well-known/agent-card.json', '/.well-known/agent.json']) {
-        routes.push(
-          register(path, async (req, res) => {
-            if (!tasks) return json(res, 404, {})
-            if (req.method !== 'GET') return json(res, 405, {})
-            const active = tasks
-            const secrets = await store.secrets()
-            if (active !== tasks || active.config !== store.server) return json(res, 503, { code: 'offline' })
-            json(res, 200, card(active.config, origin(), secrets))
-          }),
-        )
+      const cardHandler = async (req, res) => {
+        if (!tasks) return json(res, 404, {})
+        if (req.method !== 'GET') return json(res, 405, {})
+        const active = tasks
+        const secrets = await store.secrets()
+        if (active !== tasks || active.config !== store.server) return json(res, 503, { code: 'offline' })
+        json(res, 200, card(active.config, origin(), secrets))
       }
+      for (const path of ['/.well-known/agent-card.json', '/.well-known/agent.json'])
+        routes.push(register(path, cardHandler))
       routes.push(
         register('/a2a', async (req, res) => {
           const active = tasks

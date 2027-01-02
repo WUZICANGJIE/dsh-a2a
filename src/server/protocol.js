@@ -29,10 +29,13 @@ export async function read(req) {
     throw new RpcError(-32700, 'Parse error')
   }
 }
+const sha256 = s => createHash('sha256').update(s).digest()
+const pendingStates = new Set(['TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING'])
+
 export function authorized(header, secret) {
+  if (typeof header !== 'string' || !secret) return false
   const token = /^Bearer ([!-~]+)$/i.exec(header)?.[1]
-  const digest = s => createHash('sha256').update(s).digest()
-  return Boolean(token && secret && timingSafeEqual(digest(token), digest(secret)))
+  return Boolean(token && timingSafeEqual(sha256(token), sha256(secret)))
 }
 export function endpoints(cfg, origin) {
   const base = httpURL(cfg.publicUrl || origin).href.replace(/\/+$/, '')
@@ -107,7 +110,7 @@ export function sse(rec, id, res) {
     for (const artifact of artifacts ?? [])
       send({ artifactUpdate: { taskId, contextId, artifact, lastChunk: true } })
     send({ statusUpdate: { taskId, contextId, status, metadata } })
-    if (!closed && !['TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING'].includes(status.state)) {
+    if (!closed && !pendingStates.has(status.state)) {
       clearInterval(timer)
       rec.listeners.delete(notify)
       res.end(': done\n\n', cleanup)
@@ -133,7 +136,8 @@ function list(tasks, p) {
     since = Date.parse(after)
     validate(Number.isFinite(since))
   }
-  const filter = JSON.stringify([p.contextId, p.status, after, p.includeArtifacts])
+  let filter
+  const getFilter = () => (filter ??= JSON.stringify([p.contextId, p.status, after, p.includeArtifacts]))
   let cursor
   if (p.pageToken !== undefined && p.pageToken !== '') {
     validate(typeof p.pageToken === 'string' && /^[\w-]{1,4096}$/.test(p.pageToken))
@@ -143,25 +147,32 @@ function list(tasks, p) {
     } catch {
       validate(false)
     }
-    validate(decoded?.filter === filter && Number.isSafeInteger(decoded.order) && decoded.order > 0)
+    validate(decoded?.filter === getFilter() && Number.isSafeInteger(decoded.order) && decoded.order > 0)
     validate(Number.isSafeInteger(decoded.time))
     cursor = decoded
   }
   let totalSize = 0
   const remaining = []
-  for (const { task, order, updatedAt } of tasks.records.values()) {
+  for (const rec of tasks.records.values()) {
+    const { task, order, updatedAt } = rec
     if (p.contextId && task.contextId !== p.contextId) continue
     if (p.status && task.status.state !== p.status) continue
-    const time = updatedAt
-    if (!Number.isFinite(time) || time < since) continue
+    if (!Number.isFinite(updatedAt) || updatedAt < since) continue
     totalSize++
-    if (cursor && (time > cursor.time || (time === cursor.time && order >= cursor.order))) continue
-    remaining.push({ task, time, order })
+    if (cursor && (updatedAt > cursor.time || (updatedAt === cursor.time && order >= cursor.order))) continue
+    remaining.push(rec)
   }
-  remaining.sort((a, b) => b.time - a.time || b.order - a.order)
-  const page = remaining
-    .slice(0, size)
-    .map(({ task: { artifacts, ...rest } }) => (p.includeArtifacts ? { ...rest, artifacts } : rest))
+  remaining.sort((a, b) => b.updatedAt - a.updatedAt || b.order - a.order)
+  const count = Math.min(size, remaining.length)
+  const page = new Array(count)
+  for (let i = 0; i < count; i++) {
+    const { task } = remaining[i]
+    if (p.includeArtifacts || task.artifacts === undefined) page[i] = task
+    else {
+      const { artifacts: _, ...rest } = task
+      page[i] = rest
+    }
+  }
   return {
     tasks: page,
     totalSize,
@@ -170,8 +181,8 @@ function list(tasks, p) {
       remaining.length > size
         ? Buffer.from(
             JSON.stringify({
-              filter,
-              time: remaining[size - 1].time,
+              filter: getFilter(),
+              time: remaining[size - 1].updatedAt,
               order: remaining[size - 1].order,
             }),
           ).toString('base64url')
@@ -185,12 +196,13 @@ export async function dispatch(req, res, tasks) {
     if (
       body?.jsonrpc !== '2.0' ||
       typeof body.method !== 'string' ||
-      !['string', 'number'].includes(typeof body.id)
+      (typeof body.id !== 'string' && typeof body.id !== 'number')
     ) {
       throw new RpcError(-32600, 'Invalid request')
     }
     id = body.id
-    if (!['1.0', '1.0.0', undefined].includes(req.headers['a2a-version']))
+    const version = req.headers['a2a-version']
+    if (version !== undefined && version !== '1.0' && version !== '1.0.0')
       throw new RpcError(-32009, 'Unsupported A2A version')
     const p = body.params ?? {}
     validate(typeof p === 'object' && !Array.isArray(p))
@@ -208,10 +220,7 @@ export async function dispatch(req, res, tasks) {
             Array.isArray(m.parts) &&
             m.parts.every(part => typeof part?.text === 'string'),
         )
-        const text = m.parts
-          .map(part => part.text)
-          .join('\n')
-          .trim()
+        const text = (m.parts.length === 1 ? m.parts[0].text : m.parts.map(part => part.text).join('\n')).trim()
         validate(text && text.length <= 128000)
         validate(
           m.contextId === undefined ||

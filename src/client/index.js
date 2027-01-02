@@ -27,6 +27,8 @@ const errorKeys = new Set([
   'tooLarge',
 ])
 const permissionModes = ['safe', 'full']
+const advancedErrors = new Set(['dirError', 'urlError', 'invalid', 'secretConflict'])
+const defaultPeer = { enabled: true, timeoutSeconds: 120 }
 function knownMode(mode) {
   return permissionModes.includes(mode)
 }
@@ -70,7 +72,9 @@ window.__ModuleLoader__.load({
       test: IconLinkOutlineRegular,
       remove: IconTrashOutlineRegular,
     }
-    const { useState, useEffect, useRef } = React
+    const {
+      useState, useEffect, useRef, useId, useCallback, useMemo, useLayoutEffect, useSyncExternalStore,
+    } = React
     function CopyValue({ label, value, t }) {
       const [feedback, setFeedback] = useState('')
       const code = useRef(null)
@@ -139,7 +143,7 @@ window.__ModuleLoader__.load({
           if (!button?.hasAttribute('aria-describedby')) return
           if (target === window || target.contains(button)) setDismissing(true)
         }
-        window.addEventListener('scroll', onScroll, true)
+        window.addEventListener('scroll', onScroll, { capture: true, passive: true })
         return () => window.removeEventListener('scroll', onScroll, true)
       }, [disabled])
       // One disabled render clears DSH's pin without replacing or blurring the button.
@@ -176,10 +180,10 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false)
       const trigger = useRef(null)
       const rows = useRef([])
-      const id = React.useId()
+      const id = useId()
       const valid = knownMode(mode)
       const value = t(valid ? mode : 'unknownMode')
-      const close = React.useCallback((restoreFocus = true) => {
+      const close = useCallback((restoreFocus = true) => {
         setOpen(false)
         if (restoreFocus) trigger.current?.focus({ preventScroll: true })
       }, [])
@@ -302,7 +306,7 @@ window.__ModuleLoader__.load({
       const [enabled, setEnabled] = useState(Boolean(entry.enabled))
       const [clear, setClear] = useState(false)
       const password = useRef(null)
-      const tokenId = React.useId()
+      const tokenId = useId()
       const advanced = useRef(null)
       const actions = useRef(null)
       const customized =
@@ -314,8 +318,7 @@ window.__ModuleLoader__.load({
         entry.timeoutSeconds !== 1800
       useEffect(() => {
         if (!error) return
-        if (advanced.current && ['dirError', 'urlError', 'invalid', 'secretConflict'].includes(error))
-          advanced.current.open = true
+        if (advanced.current && advancedErrors.has(error)) advanced.current.open = true
         actions.current?.scrollIntoView?.({ block: 'nearest' })
       }, [error])
       const field = (key, props = {}) => (
@@ -484,7 +487,7 @@ window.__ModuleLoader__.load({
     }
     function Details({ peer, result, t, close }) {
       const ref = useRef(null)
-      React.useLayoutEffect(() => {
+      useLayoutEffect(() => {
         // The native top layer avoids clipping inside the plugin detail page.
         const dialog = ref.current
         dialog.showModal()
@@ -569,8 +572,8 @@ window.__ModuleLoader__.load({
       )
     }
     function Settings({ t, locale }) {
-      const language = React.useSyncExternalStore(
-        React.useCallback(fn => locale.subscribe?.(fn) ?? (() => {}), [locale]),
+      const language = useSyncExternalStore(
+        useCallback(fn => locale.subscribe?.(fn) ?? (() => {}), [locale]),
         () => locale.getSnapshot?.()?.active || 'en',
       )
       const [data, setData] = useState(null)
@@ -581,11 +584,11 @@ window.__ModuleLoader__.load({
       const [results, setResults] = useState({})
       const [selectedId, select] = useState(null)
       const selected = selectedId ? data?.agents.find(peer => peer.id === selectedId) : null
-      const lastInboundAt = React.useMemo(
+      const lastInboundAt = useMemo(
         () => (data?.lastInbound ? new Date(data.lastInbound.at).toLocaleString(language) : ''),
         [data?.lastInbound?.at, language],
       )
-      const close = React.useCallback(() => select(null), [])
+      const close = useCallback(() => select(null), [])
       function cacheResult(peer, result) {
         setResults(prev => ({ ...prev, [peer.id]: result }))
       }
@@ -717,7 +720,7 @@ window.__ModuleLoader__.load({
           {data && (
             <>
               {data.cleanupWarning && <span role="status">{t('cleanupWarning')}</span>}
-              {editing === 'new' && editor({ enabled: true, timeoutSeconds: 120 })}
+              {editing === 'new' && editor(defaultPeer)}
               {!data.agents.length && !editing && <span>{t('empty')}</span>}
               {data.agents.map(a => {
                 const result = results[a.id]

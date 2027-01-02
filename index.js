@@ -29,11 +29,16 @@ function profileDir(argv = process.argv.slice(2), home = process.env.DSH_HOME ||
 }
 function httpURL(raw) {
   check(
-    typeof raw === "string" && /^https?:\/\//i.test(raw) && !/[\s\\?#]/.test(raw) && URL.canParse(raw),
+    typeof raw === "string" && /^https?:\/\//i.test(raw) && !/[\s\\?#]/.test(raw),
     "Invalid HTTP(S) URL",
     "urlError"
   );
-  const url = new URL(raw);
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new PublicError("Invalid HTTP(S) URL", "urlError");
+  }
   check(!url.username && !url.password && url.port !== "0", "Invalid HTTP(S) URL", "urlError");
   return url;
 }
@@ -90,9 +95,11 @@ function agentConfig(v, id, ref) {
   };
 }
 function secretPatterns(secrets) {
+  const seen = /* @__PURE__ */ new Set();
   const patterns = /* @__PURE__ */ new Set();
   for (const token of secrets) {
-    if (typeof token !== "string" || !token) continue;
+    if (typeof token !== "string" || !token || seen.has(token)) continue;
+    seen.add(token);
     patterns.add(token);
     patterns.add(JSON.stringify(token).slice(1, -1));
     patterns.add(encodeURIComponent(token));
@@ -100,14 +107,16 @@ function secretPatterns(secrets) {
     patterns.add(raw.toString("base64"));
     patterns.add(raw.toString("base64url"));
   }
+  if (!patterns.size) return [];
   return [...patterns].sort((a, b) => b.length - a.length);
 }
 function assertPublic(values, secrets) {
   assertNoSecretPatterns(values, secretPatterns(secrets));
 }
 function assertNoSecretPatterns(values, patterns) {
+  if (!patterns.length) return;
   for (const value of values) {
-    if (typeof value === "string" && patterns.some((p) => value.includes(p)))
+    if (typeof value === "string" && value && patterns.some((p) => value.includes(p)))
       throw new PublicError("A public field contains a credential", "secretConflict");
   }
 }
@@ -152,8 +161,10 @@ var Settings = class {
     this.env = env;
     this.dir = resolve(service(ctx, "profileContext")?.dir ?? dir ?? profileDir());
     this.path = join(this.dir, "dsh-a2a.json");
-    this.prefix = profileNamespace(ctx, this.dir);
-    this.refPrefix = `DSH_A2A_${profileLabel(this.dir).slice(0, 12)}_${fingerprint(this.dir)}`;
+    const label = profileLabel(this.dir);
+    const dirHash = fingerprint(this.dir, 32);
+    this.prefix = `DSH_A2A_${label}_${dirHash}`;
+    this.refPrefix = `DSH_A2A_${label.slice(0, 12)}_${dirHash.slice(0, 8)}`;
     let saved = {};
     try {
       saved = JSON.parse(readFileSync(this.path, "utf8"));
@@ -213,15 +224,23 @@ var Settings = class {
     return token;
   }
   async secrets() {
-    await this.pending;
-    return Promise.all([this.server, ...this.agents].map((entry) => this.secret(entry)));
+    const barrier = this.pending;
+    await barrier;
+    if (this.uncertain) throw credentialError();
+    const values = await Promise.all([this.server, ...this.agents].map((entry) => this.readSecret(entry.tokenRef)));
+    if (barrier !== this.pending) return this.secrets();
+    return values;
   }
   async snapshot(project = (view) => view) {
-    await this.pending;
+    const barrier = this.pending;
+    await barrier;
+    if (this.uncertain) throw credentialError();
     const { server, agents } = this;
     const entries = [server, ...agents];
-    const tokens = new Map(await Promise.all(entries.map(async (a) => [a.tokenRef, await this.secret(a)])));
-    return project(snapshot(server, agents, tokens), [...tokens.values()]);
+    const values = await Promise.all(entries.map((entry) => this.readSecret(entry.tokenRef)));
+    if (barrier !== this.pending) return this.snapshot(project);
+    const tokens = new Map(entries.map((entry, i) => [entry.tokenRef, values[i]]));
+    return project(snapshot(server, agents, tokens), values);
   }
   update(input, prepare = () => {
   }, activate = () => {
@@ -419,15 +438,21 @@ var identifiers = /* @__PURE__ */ new Set([
   "artifactId"
 ]);
 var capabilities = ["streaming", "pushNotifications", "extendedAgentCard", "stateTransitionHistory"];
-function redact(value, secrets) {
-  const ordered = secretPatterns(secrets);
+var capabilitySet = new Set(capabilities);
+var localStatuses = /* @__PURE__ */ new Set(["error", "timeout", "aborted"]);
+function redactWithPatterns(value, ordered) {
+  if (!ordered.length) return value;
   function visit(v, key) {
     if (Array.isArray(v)) return v.map((item) => visit(item, key));
-    if (object(v)) return Object.fromEntries(Object.entries(v).map(([k, item]) => [k, visit(item, k)]));
-    if (typeof v !== "string") return v;
+    if (object(v)) {
+      const out = {};
+      for (const k of Object.keys(v)) out[k] = visit(v[k], k);
+      return out;
+    }
+    if (typeof v !== "string" || !v) return v;
     if (key === "mode" && (v === "safe" || v === "full")) return v;
-    if (key === "status" && (states.has(v) || ["error", "timeout", "aborted"].includes(v))) return v;
-    if (key === "capabilities" && capabilities.includes(v)) return v;
+    if (key === "status" && (states.has(v) || localStatuses.has(v))) return v;
+    if (key === "capabilities" && capabilitySet.has(v)) return v;
     for (const needle of ordered) {
       if (!v.includes(needle)) continue;
       check(!identifiers.has(key), "Credential conflicts with an identifier", "secretConflict");
@@ -436,6 +461,9 @@ function redact(value, secrets) {
     return v;
   }
   return visit(value);
+}
+function redact(value, secrets) {
+  return redactWithPatterns(value, secretPatterns(secrets));
 }
 function object(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -452,15 +480,14 @@ var maxStreams = 32;
 var perAgent = 8;
 function reserveStream(streams, peer) {
   const agent = peer.id ?? peer.name;
-  check(
-    streams.size < maxStreams && [...streams].filter((s) => s.agent === agent).length < perAgent,
-    "Background stream limit reached"
-  );
+  let count = 0;
+  for (const s of streams) if (s.agent === agent) count++;
+  check(streams.size < maxStreams && count < perAgent, "Background stream limit reached");
   const slot = { agent, url: peer.url, controller: new AbortController() };
   streams.add(slot);
   return slot;
 }
-async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, tracking) {
+async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, tracking, precomputed) {
   const { signal } = options;
   signal.throwIfAborted();
   const slot = reserveStream(streams, peer);
@@ -491,11 +518,11 @@ async function streamPost(rpc, options, peer, id, streams, lifecycle, secrets, t
     };
     const res = await fetch(rpc, {
       ...options,
-      signal: AbortSignal.any([slot.controller.signal, lifecycle].filter(Boolean))
+      signal: lifecycle ? AbortSignal.any([slot.controller.signal, lifecycle]) : slot.controller.signal
     });
     if (!res.ok || !res.headers.get("content-type")?.startsWith("text/event-stream"))
       return await readJSON(res);
-    const patterns = secretPatterns(secrets);
+    const patterns = precomputed ?? secretPatterns(secrets);
     const first = Promise.withResolvers();
     slot.done = readStream(res, id, patterns, slot, accept).catch(first.reject).finally(cleanup);
     return await first.promise;
@@ -522,7 +549,8 @@ async function readStream(response, id, patterns, slot, onFirst) {
         if (line.startsWith("data:")) fields.push(line.slice(5));
         continue;
       }
-      const data = fields.join("\n");
+      if (!fields.length) continue;
+      const data = fields.length === 1 ? fields[0] : fields.join("\n");
       fields.length = 0;
       if (!data) continue;
       const body = JSON.parse(data);
@@ -535,18 +563,18 @@ async function readStream(response, id, patterns, slot, onFirst) {
         task = { ...value.task, artifacts: [...value.task.artifacts ?? []] };
         continue;
       }
-      const update2 = value.artifactUpdate ?? value.statusUpdate;
-      if (!update2) continue;
-      assertNoSecretPatterns(identifierValues(update2), patterns);
+      const update = value.artifactUpdate ?? value.statusUpdate;
+      if (!update) continue;
+      assertNoSecretPatterns(identifierValues(update), patterns);
       check(
-        update2.taskId === task.id && (update2.contextId == null || update2.contextId === task.contextId),
+        update.taskId === task.id && (update.contextId == null || update.contextId === task.contextId),
         "Mismatched streaming task"
       );
       if (value.artifactUpdate) {
-        assertNoSecretPatterns([update2.artifact.artifactId], patterns);
-        task.artifacts.push(update2.artifact);
+        assertNoSecretPatterns([update.artifact.artifactId], patterns);
+        task.artifacts.push(update.artifact);
       } else {
-        task.status = update2.status;
+        task.status = update.status;
         if (!pending.has(task.status.state)) {
           assertNoSecretPatterns(identifierValues(task), patterns);
           return result(task);
@@ -570,9 +598,10 @@ function checkRPC(body, id) {
   if (code === -32002) throw new PublicError(`${prefix}: Task already terminal or not cancelable.`, "taskNotCancelable");
   throw new PublicError(prefix);
 }
-async function cardAt(url, token, signal, retry404) {
+async function cardAt(url, token, signal, retry404, nextToken) {
   for (let n = 0; n <= 4; n++) {
-    const res = await fetch(url, { headers: headers(url, token), redirect: "manual", signal });
+    const activeToken = nextToken ? await nextToken(signal) : token;
+    const res = await fetch(url, { headers: headers(url, activeToken), redirect: "manual", signal });
     if (retry404 && res.status === 404) {
       await res.body?.cancel();
       return void 0;
@@ -585,11 +614,23 @@ async function cardAt(url, token, signal, retry404) {
   }
   throw new PublicError("Too many redirects", "cardRedirect");
 }
-async function discover(peer, token, signal = AbortSignal.timeout(peer.timeoutSeconds * 1e3), streams = /* @__PURE__ */ new Set(), lifecycle, secrets = [token]) {
+async function discover(peer, token, signal = AbortSignal.timeout(peer.timeoutSeconds * 1e3), streams = /* @__PURE__ */ new Set(), lifecycle, secrets = [token], authorize) {
+  let freshToken = token;
+  let usedInitial = false;
+  async function nextToken(sig) {
+    if (!authorize) return freshToken;
+    if (!usedInitial) {
+      usedInitial = true;
+      return freshToken;
+    }
+    freshToken = await authorize(sig);
+    return freshToken;
+  }
   const base = peer.url.replace(/\/\.well-known\/agent(?:-card)?\.json$/, "").replace(/\/+$/, "");
   const primary = httpURL(`${base}/.well-known/agent-card.json`);
-  let card2 = await cardAt(primary, token, signal, true);
-  if (card2 === void 0) card2 = await cardAt(httpURL(`${base}/.well-known/agent.json`), token, signal, false);
+  let card2 = await cardAt(primary, freshToken, signal, true, nextToken);
+  if (card2 === void 0)
+    card2 = await cardAt(httpURL(`${base}/.well-known/agent.json`), freshToken, signal, false, nextToken);
   check(
     object(card2) && typeof card2.name === "string" && card2.name.trim() && (card2.supportedInterfaces === void 0 || Array.isArray(card2.supportedInterfaces)),
     "Invalid Agent Card",
@@ -600,53 +641,67 @@ async function discover(peer, token, signal = AbortSignal.timeout(peer.timeoutSe
   );
   const rpc = httpURL(iface?.url || card2.url || base);
   check(rpc.origin === primary.origin, "Cross-origin RPC rejected", "crossError");
-  assertPublic([peer.name, peer.url, rpc.href, iface?.tenant], [token]);
-  const auth = headers(rpc, token);
-  const summary = redact(
-    {
-      name: peer.name,
-      online: true,
-      remoteName: card2.name.slice(0, 128),
-      description: typeof card2.description === "string" ? card2.description : "",
-      capabilities: capabilities.filter((k) => object(card2.capabilities) && card2.capabilities[k] === true),
-      skills: skills(card2)
-    },
-    [token]
-  );
+  const remoteName = card2.name.slice(0, 128);
+  const tokenPatterns = secretPatterns([freshToken]);
+  assertNoSecretPatterns([peer.name, peer.url, rpc.href, iface?.tenant, remoteName], tokenPatterns);
+  const auth = headers(rpc, freshToken);
+  let summary;
   return {
-    summary,
-    async call(method, params, { signal: requestSignal = signal, tracking = {} } = {}) {
+    get summary() {
+      return summary ??= redactWithPatterns(
+        {
+          name: peer.name,
+          online: true,
+          remoteName,
+          description: typeof card2.description === "string" ? card2.description : "",
+          capabilities: capabilities.filter((k) => object(card2.capabilities) && card2.capabilities[k] === true),
+          skills: skills(card2)
+        },
+        tokenPatterns
+      );
+    },
+    async call(method, params, { signal: requestSignal = signal, tracking = {}, patterns, token: overrideToken } = {}) {
       const id = randomUUID2();
       if (typeof iface?.tenant === "string" && iface.tenant) params.tenant = iface.tenant;
       const stream = method === "SendMessage" && card2.capabilities?.streaming === true;
       if (stream) method = "SendStreamingMessage";
+      const activeToken = overrideToken ?? freshToken;
+      const activeAuth = activeToken === freshToken ? auth : headers(rpc, activeToken);
       const options = {
         method: "POST",
         redirect: "error",
         signal: requestSignal,
         headers: {
-          ...auth,
+          ...activeAuth,
           accept: stream ? "text/event-stream" : "application/json",
           "content-type": "application/json"
         },
         body: JSON.stringify({ jsonrpc: "2.0", id, method, params })
       };
-      const body = stream ? await streamPost(rpc, options, peer, id, streams, lifecycle, secrets, tracking) : await readJSON(await fetch(rpc, options));
+      const body = stream ? await streamPost(rpc, options, peer, id, streams, lifecycle, secrets, tracking, patterns) : await readJSON(await fetch(rpc, options));
       checkRPC(body, id);
       return body.result?.task ?? body.result?.message ?? body.result;
     }
   };
 }
 function parts(item) {
-  const texts = [];
-  item?.parts?.forEach((p) => {
-    if (typeof p.text === "string" && p.text) texts.push(p.text);
-  });
-  return texts.join("\n");
+  const list2 = item?.parts;
+  if (list2 == null) return "";
+  check(Array.isArray(list2), "Invalid A2A response");
+  let out = "";
+  for (const p of list2) {
+    if (typeof p.text === "string" && p.text) out = out ? `${out}
+${p.text}` : p.text;
+  }
+  return out;
 }
 function identifierValues(value) {
   const values = [value?.id, value?.taskId, value?.contextId];
-  value?.artifacts?.forEach((a) => values.push(a?.artifactId));
+  const artifacts = value?.artifacts;
+  if (artifacts != null) {
+    check(Array.isArray(artifacts), "Invalid A2A response");
+    for (const a of artifacts) values.push(a?.artifactId);
+  }
   return values;
 }
 function result(value, contextId, taskId) {
@@ -680,24 +735,54 @@ function validId(id) {
 }
 function deadline(seconds, ...signals) {
   check(Number.isInteger(seconds) && seconds >= 1 && seconds <= 86400, "Invalid timeout");
-  return AbortSignal.any([AbortSignal.timeout(seconds * 1e3), ...signals.filter(Boolean)]);
+  const active = [AbortSignal.timeout(seconds * 1e3)];
+  for (const s of signals) if (s) active.push(s);
+  return active.length === 1 ? active[0] : AbortSignal.any(active);
 }
 async function interruptible(promise, signal) {
+  const work = Promise.resolve(promise);
+  work.catch(() => {
+  });
+  if (!signal) return await work;
   signal.throwIfAborted();
   const stopped = Promise.withResolvers();
-  const abort2 = () => stopped.reject(signal.reason);
-  signal.addEventListener("abort", abort2, { once: true });
+  const abort = () => stopped.reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
   try {
-    return await Promise.race([promise, stopped.promise]);
+    return await Promise.race([work, stopped.promise]);
   } finally {
-    signal.removeEventListener("abort", abort2);
+    signal.removeEventListener("abort", abort);
   }
 }
-async function preview(store, peer, signal, seen = /* @__PURE__ */ new Set()) {
-  const token = await store.secret(peer);
-  seen.add(token);
+async function preview(store, peer, signal, seen = /* @__PURE__ */ new Set(), requireEnabled = false) {
+  const snapshotUrl = peer.url;
+  const snapshotRef = peer.tokenRef;
+  const requestSignal = deadline(peer.timeoutSeconds, signal);
+  function checkPeer() {
+    check(
+      (!store.agents || store.agents.includes(peer)) && (!requireEnabled || peer.enabled) && peer.url === snapshotUrl && peer.tokenRef === snapshotRef,
+      "Unknown or disabled agent",
+      "stalePeer"
+    );
+  }
+  async function authorize(sig) {
+    sig.throwIfAborted();
+    checkPeer();
+    let fresh;
+    try {
+      fresh = await interruptible(store.secret(peer), sig);
+    } catch (error) {
+      if (!sig.aborted) checkPeer();
+      throw error;
+    }
+    seen.add(fresh);
+    sig.throwIfAborted();
+    checkPeer();
+    return fresh;
+  }
   try {
-    const { summary } = await discover(peer, token, deadline(peer.timeoutSeconds, signal));
+    const token = await authorize(requestSignal);
+    const { summary } = await discover(peer, token, requestSignal, /* @__PURE__ */ new Set(), void 0, [token], authorize);
     return summary;
   } catch (error) {
     if (error instanceof PublicError) throw error;
@@ -767,6 +852,7 @@ function reserve(lanes, contexts, peerKey, session, args) {
   };
   turn2.lane.waiting.add(turn2);
   advance(turn2.lane);
+  turn2.immediate = turn2.lane.active.has(turn2);
   return turn2;
 }
 function track(tasks, key, turn2, last, stream, wait, query) {
@@ -818,7 +904,8 @@ function track(tasks, key, turn2, last, stream, wait, query) {
           if (!pending.has(answer.status)) return task.settle(answer);
           task.last = answer;
         } catch (error) {
-          if (error instanceof PublicError && (error.code === "taskNotFound" || task.waiting)) {
+          if (error instanceof PublicError && error.code === "credentials") {
+          } else if (error instanceof PublicError && (error.code === "taskNotFound" || error.code === "stalePeer" || task.waiting)) {
             task.waiting = false;
             return task.fail(error);
           }
@@ -862,7 +949,13 @@ function createTools(store, lifecycle, ctx) {
     },
     { once: true }
   );
-  function notifyWhenDone(task, owner, peer, secrets) {
+  function abortStreams(peer, taskId) {
+    const agent = peer.id ?? peer.name;
+    for (const slot of streams) {
+      if (slot.agent === agent && slot.url === peer.url && slot.taskId === taskId) slot.controller.abort();
+    }
+  }
+  function notifyWhenDone(task, owner, peer, state) {
     if (!owner.ref) return;
     task.done.then(async (answer) => {
       if (task.observers.size) await Promise.all(task.observers);
@@ -871,10 +964,10 @@ function createTools(store, lifecycle, ctx) {
       const agents = ctx && service(ctx, "agents");
       const live = agents ? agents.get?.(owner.id) : owner.ref;
       if (!live || live !== owner.ref) return;
-      const state = live.ctx?.fiber?.state;
-      if (state !== void 0 && state !== 2) return;
-      const { status: status2, task_id, context_id, reply, artifacts } = redact(answer, secrets);
-      const summary = redact(`A2A ${peer.name}: ${status2}`, secrets);
+      const fiberState = live.ctx?.fiber?.state;
+      if (fiberState !== void 0 && fiberState !== 2) return;
+      const { status: status2, task_id, context_id, reply, artifacts } = redactWithPatterns(answer, state.patterns);
+      const summary = redactWithPatterns(`A2A ${peer.name}: ${status2}`, state.patterns);
       const text2 = [summary, frame(JSON.stringify({ task_id, context_id })), reply, artifacts].filter(Boolean).join("\n");
       const msg = {
         id: randomUUID2(),
@@ -886,19 +979,17 @@ function createTools(store, lifecycle, ctx) {
     }).catch(() => {
     });
   }
-  async function invoke(name, args, exec, seen) {
-    const enabled = store.agents.filter((a) => a.enabled);
+  async function invoke(name, args, exec, seen, state) {
     if (name === "a2a_list") {
-      for (const secret of await store.secrets?.() ?? []) seen.add(secret);
+      const listSignal = lifecycle && exec.signal ? AbortSignal.any([lifecycle, exec.signal]) : lifecycle || exec.signal;
+      if (store.secrets) {
+        for (const secret of await interruptible(store.secrets(), listSignal) ?? []) seen.add(secret);
+      }
+      const enabled = store.agents.filter((a) => a.enabled);
       return Promise.all(
         enabled.map(async (peer2) => {
           try {
-            const summary = await preview(
-              store,
-              peer2,
-              AbortSignal.any([lifecycle, exec.signal].filter(Boolean)),
-              seen
-            );
+            const summary = await preview(store, peer2, listSignal, seen, true);
             return { ...summary, description: summary.description.slice(0, 1024) };
           } catch (error) {
             if (error?.code === "secretConflict") throw error;
@@ -907,33 +998,133 @@ function createTools(store, lifecycle, ctx) {
         })
       );
     }
-    const peer = enabled.find((a) => a.name === args.agent);
+    const peer = store.agents.find((a) => a.enabled && a.name === args.agent);
     check(peer, "Unknown or disabled agent");
+    const snapshotUrl = peer.url;
+    const snapshotRef = peer.tokenRef;
+    function verifyPeer() {
+      check(
+        store.agents.includes(peer) && peer.enabled && peer.name === args.agent && peer.url === snapshotUrl && peer.tokenRef === snapshotRef,
+        "Unknown or disabled agent",
+        "stalePeer"
+      );
+    }
     const send = name === "a2a_send";
     if (send) {
       check(typeof args.message === "string" && args.message.trim(), "Message required");
       check(args.context_id === void 0 || validId(args.context_id), "Invalid context_id");
     } else check(validId(args.task_id), "Invalid task_id");
-    const signal = deadline(args.timeout_seconds ?? peer.timeoutSeconds, exec.signal, lifecycle);
+    const timeoutSignal = deadline(args.timeout_seconds ?? peer.timeoutSeconds, lifecycle);
+    const signal = exec.signal ? AbortSignal.any([timeoutSignal, exec.signal]) : timeoutSignal;
     const owner = { ref: exec.agent, id: exec.agent?.id };
     const session = owner.ref?.session?.id || owner.id || exec.sessionId;
     const peerKey = JSON.stringify([peer.id ?? peer.name, peer.url]);
     const taskKey = (id) => JSON.stringify([peerKey, id]);
     const turn2 = send ? reserve(lanes, contexts, peerKey, session, args) : void 0;
     const tracking = { initial: void 0 };
-    let sent = false, task;
+    let sent = false, task, patterns, currentToken, checked = false;
+    let needsSecrets = true;
+    function record(secret) {
+      if (typeof secret !== "string" || !secret || seen.has(secret)) return false;
+      seen.add(secret);
+      return true;
+    }
+    function syncPatterns() {
+      patterns = state.patterns = secretPatterns(seen);
+    }
+    async function refresh(sig = signal, { full = false } = {}) {
+      sig.throwIfAborted();
+      verifyPeer();
+      const readPeer = async () => {
+        try {
+          return await interruptible(store.secret(peer), sig);
+        } catch (error) {
+          if (!sig.aborted) verifyPeer();
+          throw error;
+        }
+      };
+      const readAll = async () => {
+        if (!store.secrets) return [];
+        try {
+          return await interruptible(store.secrets(), sig) ?? [];
+        } catch (error) {
+          if (!sig.aborted) verifyPeer();
+          throw error;
+        }
+      };
+      const recordAll = (list2) => {
+        let added = false;
+        for (const s of list2) if (record(s)) added = true;
+        if (added) {
+          changed = true;
+          if (patterns) syncPatterns();
+        }
+      };
+      let changed = false;
+      let token;
+      if (full || needsSecrets) {
+        needsSecrets = true;
+        recordAll(await readAll());
+        token = await readPeer();
+        if (record(token)) changed = true;
+        needsSecrets = false;
+      } else {
+        token = await readPeer();
+        if (token !== currentToken) {
+          recordAll([token]);
+          needsSecrets = true;
+          recordAll(await readAll());
+          token = await readPeer();
+          if (record(token)) changed = true;
+          needsSecrets = false;
+        }
+      }
+      sig.throwIfAborted();
+      verifyPeer();
+      currentToken = token;
+      if (changed || !patterns) {
+        syncPatterns();
+        if (checked) assertNoSecretPatterns([peer.name, peer.url, turn2?.contextId, args.task_id], patterns);
+      }
+      return token;
+    }
     try {
-      const token = await store.secret(peer);
-      seen.add(token);
-      for (const secret of await store.secrets?.() ?? []) seen.add(secret);
-      if (turn2) await interruptible(turn2.ready.promise, signal);
+      if (signal.aborted) throw signal.reason;
+      let initSignal = timeoutSignal;
+      let cancelInit;
+      if (exec.signal) {
+        const initAbort = new AbortController();
+        let tick;
+        const onAbort = () => {
+          tick = setImmediate(() => initAbort.abort(exec.signal.reason));
+        };
+        exec.signal.addEventListener("abort", onAbort, { once: true });
+        cancelInit = () => {
+          exec.signal.removeEventListener("abort", onAbort);
+          clearImmediate(tick);
+        };
+        initSignal = AbortSignal.any([timeoutSignal, initAbort.signal]);
+      }
+      let token;
+      try {
+        token = await refresh(initSignal, { full: true });
+      } finally {
+        cancelInit?.();
+      }
+      assertNoSecretPatterns([peer.name, peer.url, turn2?.contextId, args.task_id], patterns);
+      checked = true;
+      if (turn2 && !turn2.immediate) {
+        await interruptible(turn2.ready.promise, signal);
+        token = await refresh(signal, { full: true });
+      }
       signal.throwIfAborted();
       const contextId = turn2?.contextId;
-      assertPublic([peer.name, peer.url, contextId, args.task_id], seen);
-      const client = await discover(peer, token, signal, streams, lifecycle, seen);
-      async function query2(id, signal2, contextId2, method = "GetTask") {
-        const value2 = await client.call(method, { id }, { signal: signal2 });
-        assertPublic(identifierValues(value2), seen);
+      assertNoSecretPatterns([peer.name, peer.url, contextId, args.task_id], patterns);
+      const client = await discover(peer, token, signal, streams, lifecycle, seen, refresh);
+      async function query2(id, sig, contextId2, method = "GetTask") {
+        const activeToken2 = await refresh(sig);
+        const value2 = await client.call(method, { id }, { signal: sig, token: activeToken2 });
+        assertNoSecretPatterns(identifierValues(value2), patterns);
         const answer = result(value2, contextId2, id);
         check(answer.task_id === id, "Mismatched task ID");
         check(!contextId2 || contextId2 === answer.context_id, "Mismatched context ID");
@@ -948,10 +1139,7 @@ function createTools(store, lifecycle, ctx) {
           const answer = await query2(args.task_id, signal, active?.last.context_id, cancel ? "CancelTask" : "GetTask");
           if (cancel) {
             check(answer.status === "TASK_STATE_CANCELED", "Remote cancellation not confirmed");
-            for (const slot of streams) {
-              if (slot.agent === (peer.id ?? peer.name) && slot.url === peer.url && slot.taskId === args.task_id)
-                slot.controller.abort();
-            }
+            abortStreams(peer, args.task_id);
           }
           if (!pending.has(answer.status)) {
             markDelivered(taskKey(args.task_id));
@@ -960,10 +1148,7 @@ function createTools(store, lifecycle, ctx) {
           return answer;
         } catch (error) {
           if (active && error instanceof PublicError && error.code === "taskNotFound") {
-            for (const slot of streams) {
-              if (slot.agent === (peer.id ?? peer.name) && slot.url === peer.url && slot.taskId === args.task_id)
-                slot.controller.abort();
-            }
+            abortStreams(peer, args.task_id);
             active.fail(error);
           }
           throw error;
@@ -973,16 +1158,17 @@ function createTools(store, lifecycle, ctx) {
         }
       }
       const wait = args.wait !== false;
+      const activeToken = await refresh(signal);
       signal.throwIfAborted();
       sent = true;
       const params = {
         message: { role: "ROLE_USER", messageId: randomUUID2(), contextId, parts: [{ text: args.message }] },
         configuration: { returnImmediately: !wait }
       };
-      const value = await client.call("SendMessage", params, { tracking });
+      const value = await client.call("SendMessage", params, { tracking, patterns, token: activeToken });
       let last = tracking.initial;
       if (!last) {
-        assertPublic(identifierValues(value), seen);
+        assertNoSecretPatterns(identifierValues(value), patterns);
         last = result(value, contextId);
       }
       turn2.bind(last.context_id);
@@ -992,23 +1178,23 @@ function createTools(store, lifecycle, ctx) {
       check(!tasks.has(key), "Duplicate active task ID");
       task = track(tasks, key, turn2, last, tracking.stream, wait, query2);
       if (!wait) {
-        if (tracking.stream) notifyWhenDone(task, owner, peer, seen);
+        if (tracking.stream) notifyWhenDone(task, owner, peer, state);
         return last;
       }
       return await interruptible(task.done, signal);
     } catch (error) {
-      if (!signal.aborted) throw error;
+      if (error?.code === "secretConflict" || !signal.aborted) throw error;
       const last = task?.last;
       if (task) {
         task.waiting = false;
         if (tracking.stream && signal.reason?.name === "TimeoutError")
-          notifyWhenDone(task, owner, peer, seen);
+          notifyWhenDone(task, owner, peer, state);
       }
       return {
         ...last,
         status: signal.reason?.name === "TimeoutError" ? "timeout" : "aborted",
-        task_id: last?.task_id ?? args.task_id ?? null,
-        context_id: last?.context_id ?? turn2?.contextId ?? null,
+        task_id: last?.task_id ?? (checked ? args.task_id ?? null : null),
+        context_id: last?.context_id ?? (checked ? turn2?.contextId ?? null : null),
         ...send && {
           remote_status: !sent ? "not_sent" : task?.remoteStatus ?? "unknown",
           retry_safe: !sent
@@ -1028,13 +1214,14 @@ function createTools(store, lifecycle, ctx) {
       output: { schema: { type: "string" }, render: (_, text2) => [{ type: "text", text: text2 }] },
       async execute(args = {}, exec = {}) {
         const seen = /* @__PURE__ */ new Set();
+        const state = {};
         try {
           check(
             Object.keys(args).every((k) => Object.hasOwn(properties, k)),
             "Unexpected parameter"
           );
-          const value = await invoke(name, args, exec, seen);
-          const safe = redact(value, seen);
+          const value = await invoke(name, args, exec, seen, state);
+          const safe = state.patterns ? redactWithPatterns(value, state.patterns) : redact(value, seen);
           if (name === "a2a_list")
             return JSON.stringify(
               safe.map(
@@ -1043,12 +1230,13 @@ function createTools(store, lifecycle, ctx) {
             );
           return JSON.stringify(safe);
         } catch (error) {
+          const message = error instanceof PublicError ? error.message : "A2A request failed";
           return JSON.stringify({
             status: "error",
             task_id: null,
             context_id: null,
             reply: frame(""),
-            error: redact(error instanceof PublicError ? error.message : "A2A request failed", seen)
+            error: state.patterns ? redactWithPatterns(message, state.patterns) : redact(message, seen)
           });
         }
       }
@@ -1107,15 +1295,41 @@ var readOnly = /* @__PURE__ */ new Set([
   "web_search",
   "web_fetch"
 ]);
+var ptcDelegation = [
+  "a2a_list",
+  "a2a_send",
+  "a2a_task",
+  "a2a_cancel",
+  "subagent",
+  "subagent_fork",
+  "send_message",
+  "session_send_message",
+  "team_task_create",
+  "team_task_update",
+  "create_goal",
+  "update_goal",
+  "schedule_create",
+  "schedule_edit",
+  "schedule_list",
+  "schedule_view",
+  "plugin_manager",
+  "cordis_inspect"
+];
+var earlyStopReasons = /* @__PURE__ */ new Set(["blocked", "error", "aborted"]);
 function forbiddenName(name, mode) {
   return delegation.test(name) || mode !== "full" && !readOnly.has(name);
 }
 function forbidden(tool, mode) {
-  const seen = /* @__PURE__ */ new Set();
-  for (let current = tool; current; current = current.origin) {
+  if (!tool) return false;
+  if (tool.guidance?.section === "tool:subagent" || forbiddenName(tool.name, mode)) return true;
+  let current = tool.origin;
+  if (!current) return false;
+  const seen = /* @__PURE__ */ new Set([tool]);
+  while (current) {
     if (seen.has(current) || current.guidance?.section === "tool:subagent") return true;
     if (forbiddenName(current.name, mode)) return true;
     seen.add(current);
+    current = current.origin;
   }
   return false;
 }
@@ -1156,9 +1370,15 @@ async function protect(tools, agent, mode, signal, presets, preset) {
       }
       if (list2 === void 0) return void 0;
     }
-    if (!Array.isArray(list2) || list2.some((d) => !d || typeof d.name !== "string")) throw new UnsafeSession();
-    for (const tool of list2) if (forbidden(tool, mode)) masked.add(tool.name);
-    return list2.map((d) => d.name);
+    if (!Array.isArray(list2)) throw new UnsafeSession();
+    const out = new Array(list2.length);
+    for (let i = 0; i < list2.length; i++) {
+      const tool = list2[i];
+      if (!tool || typeof tool.name !== "string") throw new UnsafeSession();
+      if (forbidden(tool, mode)) masked.add(tool.name);
+      out[i] = tool.name;
+    }
+    return out;
   }
   let scoped = names(agent);
   const ptc = preset === "ptc" && scoped.length === 1 && scoped[0] === "run_code";
@@ -1191,26 +1411,7 @@ async function protect(tools, agent, mode, signal, presets, preset) {
     for (const name of scoped) inherited.add(name);
   }
   if (mode === "full" && ptc) {
-    for (const name of [
-      "a2a_list",
-      "a2a_send",
-      "a2a_task",
-      "a2a_cancel",
-      "subagent",
-      "subagent_fork",
-      "send_message",
-      "session_send_message",
-      "team_task_create",
-      "team_task_update",
-      "create_goal",
-      "update_goal",
-      "schedule_create",
-      "schedule_edit",
-      "schedule_list",
-      "schedule_view",
-      "plugin_manager",
-      "cordis_inspect"
-    ]) inherited.add(name);
+    for (const name of ptcDelegation) inherited.add(name);
   }
   const deny = [.../* @__PURE__ */ new Set([...scoped, ...inherited, ...masked])].filter((n) => n !== "run_code" && blocked(n));
   const filter = { deny };
@@ -1319,7 +1520,7 @@ async function turn(ctx, entry, text2, signal) {
     const { type, data } = event;
     if (type === "turn/start") current = data.turn;
     if (type === "user/message" && data.id === messageId) owner = current;
-    if (type === "turn/end" && owner == null && data.turn === current && ["blocked", "error", "aborted"].includes(data.reason?.kind))
+    if (type === "turn/end" && owner == null && data.turn === current && earlyStopReasons.has(data.reason?.kind))
       reason = data.reason.kind;
     if (owner == null || data.turn !== owner) return;
     if (type === "assistant/message" && !data.interrupted) answer = data.message;
@@ -1380,28 +1581,10 @@ function status(state, contextId, text2, now) {
   if (text2) value.message = { messageId: randomUUID4(), role: "ROLE_AGENT", contextId, parts: [{ text: text2 }] };
   return value;
 }
-function update(rec, state, text2) {
-  const { task } = rec;
-  rec.order = rec.nextOrder();
-  rec.updatedAt = Date.now();
-  task.status = status(state, task.contextId, text2, rec.updatedAt);
-  if (state === "COMPLETED") task.artifacts = [{ artifactId: randomUUID4(), parts: [{ text: text2 }] }];
-  if (state !== "WORKING") {
-    clearTimeout(rec.timer);
-    rec.finished = true;
-    rec.resolve(task);
-  }
-  for (const notify of rec.listeners) notify(task);
-  if (rec.finished) rec.listeners.clear();
-}
-function abort(rec, timeout = false) {
-  if (rec.finished) return;
-  rec.controller.abort();
-  update(rec, timeout ? "FAILED" : "CANCELED", timeout ? "DSH turn timed out" : void 0);
-}
 var defaults = { live: 32, depth: 8, subscribers: 8, grace: 2e3 };
 var quarantines = /* @__PURE__ */ new WeakMap();
 async function bounded(promises, ms) {
+  if (!promises.length) return;
   let timer;
   try {
     await Promise.race([
@@ -1425,7 +1608,32 @@ var Tasks = class {
     this.limits = { ...defaults, ...limits };
     this.quarantine = quarantines.get(ctx) ?? /* @__PURE__ */ new Map();
     quarantines.set(ctx, this.quarantine);
-    this.reaper = setInterval(() => this.sweep(), 6e4).unref();
+    this.reaper = setInterval(() => {
+      if (this.lanes.size) this.sweep();
+    }, 6e4).unref();
+  }
+  update(rec, state, text2) {
+    const { task } = rec;
+    rec.order = ++this.sequence;
+    rec.updatedAt = Date.now();
+    if (!this.closed && this.records.get(task.id) === rec) {
+      this.records.delete(task.id);
+      this.records.set(task.id, rec);
+    }
+    task.status = status(state, task.contextId, text2, rec.updatedAt);
+    if (state === "COMPLETED") task.artifacts = [{ artifactId: randomUUID4(), parts: [{ text: text2 }] }];
+    if (state !== "WORKING") {
+      clearTimeout(rec.timer);
+      rec.finished = true;
+      rec.resolve(task);
+    }
+    for (const notify of rec.listeners) notify(task);
+    if (rec.finished) rec.listeners.clear();
+  }
+  abort(rec, timeout = false) {
+    if (rec.finished) return;
+    rec.controller.abort();
+    this.update(rec, timeout ? "FAILED" : "CANCELED", timeout ? "DSH turn timed out" : void 0);
   }
   find(id) {
     const rec = this.records.get(id);
@@ -1434,8 +1642,8 @@ var Tasks = class {
   }
   cancel(id) {
     const rec = this.find(id);
-    if (!rec.finished) abort(rec);
-    else if (rec.task.status.state === "TASK_STATE_INPUT_REQUIRED") update(rec, "CANCELED");
+    if (!rec.finished) this.abort(rec);
+    else if (rec.task.status.state === "TASK_STATE_INPUT_REQUIRED") this.update(rec, "CANCELED");
     else throw new RpcError(-32002, "Task not cancelable");
     return rec.task;
   }
@@ -1476,7 +1684,8 @@ var Tasks = class {
       let stale;
       for (const rec2 of this.records.values()) {
         if (!rec2.finished || rec2.task.status.state === "TASK_STATE_INPUT_REQUIRED") continue;
-        if (!stale || rec2.order < stale.order) stale = rec2;
+        stale = rec2;
+        break;
       }
       if (!stale) throw new RpcError(-32051, "Task limit reached");
       this.records.delete(stale.task.id);
@@ -1500,19 +1709,19 @@ var Tasks = class {
       listeners: reservation?.listeners ?? prior?.listeners ?? /* @__PURE__ */ new Set(),
       maxSubscribers: this.limits.subscribers,
       updatedAt,
-      order: ++this.sequence,
-      nextOrder: () => ++this.sequence
+      order: ++this.sequence
     };
     rec.done = new Promise((resolve2) => {
       rec.resolve = resolve2;
     });
-    rec.timer = setTimeout(() => abort(rec, true), this.config.timeoutSeconds * 1e3);
+    rec.timer = setTimeout(() => this.abort(rec, true), this.config.timeoutSeconds * 1e3);
+    if (prior) this.records.delete(id);
     this.records.set(id, rec);
     lane.idle = false;
     lane.depth++;
     lane.tail = lane.tail.then(async () => {
       if (rec.finished) return;
-      if (lane.closing || lane.unavailable) return update(rec, "FAILED", "Context unavailable");
+      if (lane.closing || lane.unavailable) return this.update(rec, "FAILED", "Context unavailable");
       await this.run(lane, rec, text2);
     }).finally(() => {
       lane.depth--;
@@ -1525,7 +1734,7 @@ var Tasks = class {
   async run(lane, rec, text2) {
     const { contextId } = rec.task;
     const { signal } = rec.controller;
-    update(rec, "WORKING");
+    this.update(rec, "WORKING");
     try {
       if (!lane.entry)
         lane.entry = await openSession(this.ctx, this.config, contextId, signal, this.limits.profileId);
@@ -1545,19 +1754,19 @@ var Tasks = class {
       }
       if (reply.truncated) rec.task.metadata = { truncated: true };
       if (reply.text.startsWith("[INPUT_REQUIRED]"))
-        update(rec, "INPUT_REQUIRED", reply.text.slice(16).trim());
-      else update(rec, "COMPLETED", reply.text);
+        this.update(rec, "INPUT_REQUIRED", reply.text.slice(16).trim());
+      else this.update(rec, "COMPLETED", reply.text);
     } catch (error) {
       if (error instanceof DisposalFailed) {
         lane.failed = true;
         this.retire(contextId, lane);
       }
       if (rec.finished) return;
-      if (error instanceof UnsafeSession) update(rec, "REJECTED", "Cannot enforce DSH tool restrictions");
-      else if (error instanceof TurnStopped && error.message === "aborted") update(rec, "CANCELED");
+      if (error instanceof UnsafeSession) this.update(rec, "REJECTED", "Cannot enforce DSH tool restrictions");
+      else if (error instanceof TurnStopped && error.message === "aborted") this.update(rec, "CANCELED");
       else if (error instanceof TurnStopped && error.message === "blocked")
-        update(rec, "REJECTED", "DSH blocked the turn");
-      else update(rec, "FAILED", "DSH session or turn failed");
+        this.update(rec, "REJECTED", "DSH blocked the turn");
+      else this.update(rec, "FAILED", "DSH session or turn failed");
     } finally {
       lane.lastOrder = rec.order;
       lane.idle = lane.depth === 1 && !lane.closing;
@@ -1582,11 +1791,12 @@ var Tasks = class {
   async close() {
     this.closed = true;
     clearInterval(this.reaper);
-    for (const rec of this.records.values()) {
-      if (rec.task.status.state === "TASK_STATE_INPUT_REQUIRED") update(rec, "CANCELED");
-      else abort(rec);
-    }
+    const pending2 = [...this.records.values()];
     this.records.clear();
+    for (const rec of pending2) {
+      if (rec.task.status.state === "TASK_STATE_INPUT_REQUIRED") this.update(rec, "CANCELED");
+      else this.abort(rec);
+    }
     for (const [id, lane] of this.lanes) this.retire(id, lane);
     await bounded([...this.quarantine.values()], this.limits.grace);
   }
@@ -1620,10 +1830,12 @@ async function read(req) {
     throw new RpcError(-32700, "Parse error");
   }
 }
+var sha256 = (s) => createHash3("sha256").update(s).digest();
+var pendingStates = /* @__PURE__ */ new Set(["TASK_STATE_SUBMITTED", "TASK_STATE_WORKING"]);
 function authorized(header, secret) {
+  if (typeof header !== "string" || !secret) return false;
   const token = /^Bearer ([!-~]+)$/i.exec(header)?.[1];
-  const digest = (s) => createHash3("sha256").update(s).digest();
-  return Boolean(token && secret && timingSafeEqual(digest(token), digest(secret)));
+  return Boolean(token && timingSafeEqual(sha256(token), sha256(secret)));
 }
 function endpoints(cfg, origin) {
   const base = httpURL(cfg.publicUrl || origin).href.replace(/\/+$/, "");
@@ -1699,7 +1911,7 @@ function sse(rec, id, res) {
     for (const artifact of artifacts ?? [])
       send({ artifactUpdate: { taskId, contextId, artifact, lastChunk: true } });
     send({ statusUpdate: { taskId, contextId, status: status2, metadata } });
-    if (!closed && !["TASK_STATE_SUBMITTED", "TASK_STATE_WORKING"].includes(status2.state)) {
+    if (!closed && !pendingStates.has(status2.state)) {
       clearInterval(timer);
       rec.listeners.delete(notify);
       res.end(": done\n\n", cleanup);
@@ -1724,7 +1936,8 @@ function list(tasks, p) {
     since = Date.parse(after);
     validate(Number.isFinite(since));
   }
-  const filter = JSON.stringify([p.contextId, p.status, after, p.includeArtifacts]);
+  let filter;
+  const getFilter = () => filter ??= JSON.stringify([p.contextId, p.status, after, p.includeArtifacts]);
   let cursor;
   if (p.pageToken !== void 0 && p.pageToken !== "") {
     validate(typeof p.pageToken === "string" && /^[\w-]{1,4096}$/.test(p.pageToken));
@@ -1734,31 +1947,40 @@ function list(tasks, p) {
     } catch {
       validate(false);
     }
-    validate(decoded?.filter === filter && Number.isSafeInteger(decoded.order) && decoded.order > 0);
+    validate(decoded?.filter === getFilter() && Number.isSafeInteger(decoded.order) && decoded.order > 0);
     validate(Number.isSafeInteger(decoded.time));
     cursor = decoded;
   }
   let totalSize = 0;
   const remaining = [];
-  for (const { task, order, updatedAt } of tasks.records.values()) {
+  for (const rec of tasks.records.values()) {
+    const { task, order, updatedAt } = rec;
     if (p.contextId && task.contextId !== p.contextId) continue;
     if (p.status && task.status.state !== p.status) continue;
-    const time = updatedAt;
-    if (!Number.isFinite(time) || time < since) continue;
+    if (!Number.isFinite(updatedAt) || updatedAt < since) continue;
     totalSize++;
-    if (cursor && (time > cursor.time || time === cursor.time && order >= cursor.order)) continue;
-    remaining.push({ task, time, order });
+    if (cursor && (updatedAt > cursor.time || updatedAt === cursor.time && order >= cursor.order)) continue;
+    remaining.push(rec);
   }
-  remaining.sort((a, b) => b.time - a.time || b.order - a.order);
-  const page = remaining.slice(0, size).map(({ task: { artifacts, ...rest } }) => p.includeArtifacts ? { ...rest, artifacts } : rest);
+  remaining.sort((a, b) => b.updatedAt - a.updatedAt || b.order - a.order);
+  const count = Math.min(size, remaining.length);
+  const page = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const { task } = remaining[i];
+    if (p.includeArtifacts || task.artifacts === void 0) page[i] = task;
+    else {
+      const { artifacts: _, ...rest } = task;
+      page[i] = rest;
+    }
+  }
   return {
     tasks: page,
     totalSize,
     pageSize: size,
     nextPageToken: remaining.length > size ? Buffer.from(
       JSON.stringify({
-        filter,
-        time: remaining[size - 1].time,
+        filter: getFilter(),
+        time: remaining[size - 1].updatedAt,
         order: remaining[size - 1].order
       })
     ).toString("base64url") : ""
@@ -1768,11 +1990,12 @@ async function dispatch(req, res, tasks) {
   let id = null;
   try {
     const body = await read(req);
-    if (body?.jsonrpc !== "2.0" || typeof body.method !== "string" || !["string", "number"].includes(typeof body.id)) {
+    if (body?.jsonrpc !== "2.0" || typeof body.method !== "string" || typeof body.id !== "string" && typeof body.id !== "number") {
       throw new RpcError(-32600, "Invalid request");
     }
     id = body.id;
-    if (!["1.0", "1.0.0", void 0].includes(req.headers["a2a-version"]))
+    const version = req.headers["a2a-version"];
+    if (version !== void 0 && version !== "1.0" && version !== "1.0.0")
       throw new RpcError(-32009, "Unsupported A2A version");
     const p = body.params ?? {};
     validate(typeof p === "object" && !Array.isArray(p));
@@ -1785,7 +2008,7 @@ async function dispatch(req, res, tasks) {
         validate(
           m?.role === "ROLE_USER" && typeof m.messageId === "string" && m.messageId.trim() && (m.taskId === void 0 || typeof m.taskId === "string" && m.taskId.trim()) && Array.isArray(m.parts) && m.parts.every((part) => typeof part?.text === "string")
         );
-        const text2 = m.parts.map((part) => part.text).join("\n").trim();
+        const text2 = (m.parts.length === 1 ? m.parts[0].text : m.parts.map((part) => part.text).join("\n")).trim();
         validate(text2 && text2.length <= 128e3);
         validate(
           m.contextId === void 0 || typeof m.contextId === "string" && m.contextId.trim() && m.contextId.length <= 512
@@ -1836,8 +2059,13 @@ async function rejection(ctx, req, peer) {
   const { host, origin } = req.headers;
   if (!loopback(req.socket.remoteAddress) || !host || !origin) return 403;
   const expected = `${req.socket.encrypted ? "https" : "http"}://${host}`;
-  if (origin !== expected || !URL.canParse(expected)) return 403;
-  const url = new URL(expected);
+  if (origin !== expected) return 403;
+  let url;
+  try {
+    url = new URL(expected);
+  } catch {
+    return 403;
+  }
   return url.origin === expected && loopback(url.hostname) ? 0 : 403;
 }
 function mount(ctx, store) {
@@ -1872,18 +2100,16 @@ function mount(ctx, store) {
     signal.throwIfAborted();
     if (routes.length) return;
     try {
-      for (const path of ["/.well-known/agent-card.json", "/.well-known/agent.json"]) {
-        routes.push(
-          register(path, async (req, res) => {
-            if (!tasks) return json(res, 404, {});
-            if (req.method !== "GET") return json(res, 405, {});
-            const active = tasks;
-            const secrets = await store.secrets();
-            if (active !== tasks || active.config !== store.server) return json(res, 503, { code: "offline" });
-            json(res, 200, card(active.config, origin(), secrets));
-          })
-        );
-      }
+      const cardHandler = async (req, res) => {
+        if (!tasks) return json(res, 404, {});
+        if (req.method !== "GET") return json(res, 405, {});
+        const active = tasks;
+        const secrets = await store.secrets();
+        if (active !== tasks || active.config !== store.server) return json(res, 503, { code: "offline" });
+        json(res, 200, card(active.config, origin(), secrets));
+      };
+      for (const path of ["/.well-known/agent-card.json", "/.well-known/agent.json"])
+        routes.push(register(path, cardHandler));
       routes.push(
         register("/a2a", async (req, res) => {
           const active = tasks;

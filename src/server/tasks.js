@@ -12,30 +12,12 @@ function status(state, contextId, text, now) {
   if (text) value.message = { messageId: randomUUID(), role: 'ROLE_AGENT', contextId, parts: [{ text }] }
   return value
 }
-function update(rec, state, text) {
-  const { task } = rec
-  rec.order = rec.nextOrder()
-  rec.updatedAt = Date.now()
-  task.status = status(state, task.contextId, text, rec.updatedAt)
-  if (state === 'COMPLETED') task.artifacts = [{ artifactId: randomUUID(), parts: [{ text }] }]
-  if (state !== 'WORKING') {
-    clearTimeout(rec.timer)
-    rec.finished = true
-    rec.resolve(task)
-  }
-  for (const notify of rec.listeners) notify(task)
-  if (rec.finished) rec.listeners.clear()
-}
-function abort(rec, timeout = false) {
-  if (rec.finished) return
-  rec.controller.abort()
-  update(rec, timeout ? 'FAILED' : 'CANCELED', timeout ? 'DSH turn timed out' : undefined)
-}
 
 const defaults = { live: 32, depth: 8, subscribers: 8, grace: 2000 }
 // Never reuse a context while an earlier generation is still opening or disposing it.
 const quarantines = new WeakMap()
 async function bounded(promises, ms) {
+  if (!promises.length) return
   let timer
   try {
     await Promise.race([
@@ -59,7 +41,32 @@ export class Tasks {
     this.limits = { ...defaults, ...limits }
     this.quarantine = quarantines.get(ctx) ?? new Map()
     quarantines.set(ctx, this.quarantine)
-    this.reaper = setInterval(() => this.sweep(), 60000).unref()
+    this.reaper = setInterval(() => {
+      if (this.lanes.size) this.sweep()
+    }, 60000).unref()
+  }
+  update(rec, state, text) {
+    const { task } = rec
+    rec.order = ++this.sequence
+    rec.updatedAt = Date.now()
+    if (!this.closed && this.records.get(task.id) === rec) {
+      this.records.delete(task.id)
+      this.records.set(task.id, rec)
+    }
+    task.status = status(state, task.contextId, text, rec.updatedAt)
+    if (state === 'COMPLETED') task.artifacts = [{ artifactId: randomUUID(), parts: [{ text }] }]
+    if (state !== 'WORKING') {
+      clearTimeout(rec.timer)
+      rec.finished = true
+      rec.resolve(task)
+    }
+    for (const notify of rec.listeners) notify(task)
+    if (rec.finished) rec.listeners.clear()
+  }
+  abort(rec, timeout = false) {
+    if (rec.finished) return
+    rec.controller.abort()
+    this.update(rec, timeout ? 'FAILED' : 'CANCELED', timeout ? 'DSH turn timed out' : undefined)
   }
   find(id) {
     const rec = this.records.get(id)
@@ -68,8 +75,8 @@ export class Tasks {
   }
   cancel(id) {
     const rec = this.find(id)
-    if (!rec.finished) abort(rec)
-    else if (rec.task.status.state === 'TASK_STATE_INPUT_REQUIRED') update(rec, 'CANCELED')
+    if (!rec.finished) this.abort(rec)
+    else if (rec.task.status.state === 'TASK_STATE_INPUT_REQUIRED') this.update(rec, 'CANCELED')
     else throw new RpcError(-32002, 'Task not cancelable')
     return rec.task
   }
@@ -106,10 +113,12 @@ export class Tasks {
       if (!victim) throw new RpcError(-32051, 'Session limit reached')
     }
     if (!prior && this.records.size >= 200) {
+      // records stays in ascending order via start/update, so the first eligible entry is oldest.
       let stale
       for (const rec of this.records.values()) {
         if (!rec.finished || rec.task.status.state === 'TASK_STATE_INPUT_REQUIRED') continue
-        if (!stale || rec.order < stale.order) stale = rec
+        stale = rec
+        break
       }
       if (!stale) throw new RpcError(-32051, 'Task limit reached')
       this.records.delete(stale.task.id)
@@ -136,19 +145,19 @@ export class Tasks {
       maxSubscribers: this.limits.subscribers,
       updatedAt,
       order: ++this.sequence,
-      nextOrder: () => ++this.sequence,
     }
     rec.done = new Promise(resolve => {
       rec.resolve = resolve
     })
-    rec.timer = setTimeout(() => abort(rec, true), this.config.timeoutSeconds * 1000)
+    rec.timer = setTimeout(() => this.abort(rec, true), this.config.timeoutSeconds * 1000)
+    if (prior) this.records.delete(id)
     this.records.set(id, rec)
     lane.idle = false
     lane.depth++
     lane.tail = lane.tail
       .then(async () => {
         if (rec.finished) return
-        if (lane.closing || lane.unavailable) return update(rec, 'FAILED', 'Context unavailable')
+        if (lane.closing || lane.unavailable) return this.update(rec, 'FAILED', 'Context unavailable')
         await this.run(lane, rec, text)
       })
       .finally(() => {
@@ -162,7 +171,7 @@ export class Tasks {
   async run(lane, rec, text) {
     const { contextId } = rec.task
     const { signal } = rec.controller
-    update(rec, 'WORKING')
+    this.update(rec, 'WORKING')
     try {
       if (!lane.entry)
         lane.entry = await openSession(this.ctx, this.config, contextId, signal, this.limits.profileId)
@@ -184,19 +193,19 @@ export class Tasks {
       }
       if (reply.truncated) rec.task.metadata = { truncated: true }
       if (reply.text.startsWith('[INPUT_REQUIRED]'))
-        update(rec, 'INPUT_REQUIRED', reply.text.slice(16).trim())
-      else update(rec, 'COMPLETED', reply.text)
+        this.update(rec, 'INPUT_REQUIRED', reply.text.slice(16).trim())
+      else this.update(rec, 'COMPLETED', reply.text)
     } catch (error) {
       if (error instanceof DisposalFailed) {
         lane.failed = true
         this.retire(contextId, lane)
       }
       if (rec.finished) return
-      if (error instanceof UnsafeSession) update(rec, 'REJECTED', 'Cannot enforce DSH tool restrictions')
-      else if (error instanceof TurnStopped && error.message === 'aborted') update(rec, 'CANCELED')
+      if (error instanceof UnsafeSession) this.update(rec, 'REJECTED', 'Cannot enforce DSH tool restrictions')
+      else if (error instanceof TurnStopped && error.message === 'aborted') this.update(rec, 'CANCELED')
       else if (error instanceof TurnStopped && error.message === 'blocked')
-        update(rec, 'REJECTED', 'DSH blocked the turn')
-      else update(rec, 'FAILED', 'DSH session or turn failed')
+        this.update(rec, 'REJECTED', 'DSH blocked the turn')
+      else this.update(rec, 'FAILED', 'DSH session or turn failed')
     } finally {
       lane.lastOrder = rec.order
       lane.idle = lane.depth === 1 && !lane.closing
@@ -225,11 +234,12 @@ export class Tasks {
   async close() {
     this.closed = true
     clearInterval(this.reaper)
-    for (const rec of this.records.values()) {
-      if (rec.task.status.state === 'TASK_STATE_INPUT_REQUIRED') update(rec, 'CANCELED')
-      else abort(rec)
-    }
+    const pending = [...this.records.values()]
     this.records.clear()
+    for (const rec of pending) {
+      if (rec.task.status.state === 'TASK_STATE_INPUT_REQUIRED') this.update(rec, 'CANCELED')
+      else this.abort(rec)
+    }
     for (const [id, lane] of this.lanes) this.retire(id, lane)
     await bounded([...this.quarantine.values()], this.limits.grace)
   }

@@ -33,11 +33,16 @@ export function profileDir(
 }
 export function httpURL(raw) {
   check(
-    typeof raw === 'string' && /^https?:\/\//i.test(raw) && !/[\s\\?#]/.test(raw) && URL.canParse(raw),
+    typeof raw === 'string' && /^https?:\/\//i.test(raw) && !/[\s\\?#]/.test(raw),
     'Invalid HTTP(S) URL',
     'urlError',
   )
-  const url = new URL(raw)
+  let url
+  try {
+    url = new URL(raw)
+  } catch {
+    throw new PublicError('Invalid HTTP(S) URL', 'urlError')
+  }
   check(!url.username && !url.password && url.port !== '0', 'Invalid HTTP(S) URL', 'urlError')
   return url
 }
@@ -100,9 +105,11 @@ function agentConfig(v, id, ref) {
 }
 
 export function secretPatterns(secrets) {
+  const seen = new Set()
   const patterns = new Set()
   for (const token of secrets) {
-    if (typeof token !== 'string' || !token) continue
+    if (typeof token !== 'string' || !token || seen.has(token)) continue
+    seen.add(token)
     patterns.add(token)
     patterns.add(JSON.stringify(token).slice(1, -1))
     patterns.add(encodeURIComponent(token))
@@ -110,14 +117,16 @@ export function secretPatterns(secrets) {
     patterns.add(raw.toString('base64'))
     patterns.add(raw.toString('base64url'))
   }
+  if (!patterns.size) return []
   return [...patterns].sort((a, b) => b.length - a.length)
 }
 export function assertPublic(values, secrets) {
   assertNoSecretPatterns(values, secretPatterns(secrets))
 }
 export function assertNoSecretPatterns(values, patterns) {
+  if (!patterns.length) return
   for (const value of values) {
-    if (typeof value === 'string' && patterns.some(p => value.includes(p)))
+    if (typeof value === 'string' && value && patterns.some(p => value.includes(p)))
       throw new PublicError('A public field contains a credential', 'secretConflict')
   }
 }
@@ -166,8 +175,10 @@ export class Settings {
     this.env = env
     this.dir = resolve(service(ctx, 'profileContext')?.dir ?? dir ?? profileDir())
     this.path = join(this.dir, 'dsh-a2a.json')
-    this.prefix = profileNamespace(ctx, this.dir)
-    this.refPrefix = `DSH_A2A_${profileLabel(this.dir).slice(0, 12)}_${fingerprint(this.dir)}`
+    const label = profileLabel(this.dir)
+    const dirHash = fingerprint(this.dir, 32)
+    this.prefix = `DSH_A2A_${label}_${dirHash}`
+    this.refPrefix = `DSH_A2A_${label.slice(0, 12)}_${dirHash.slice(0, 8)}`
     let saved = {}
     try {
       saved = JSON.parse(readFileSync(this.path, 'utf8'))
@@ -232,15 +243,23 @@ export class Settings {
     return token
   }
   async secrets() {
-    await this.pending
-    return Promise.all([this.server, ...this.agents].map(entry => this.secret(entry)))
+    const barrier = this.pending
+    await barrier
+    if (this.uncertain) throw credentialError()
+    const values = await Promise.all([this.server, ...this.agents].map(entry => this.readSecret(entry.tokenRef)))
+    if (barrier !== this.pending) return this.secrets()
+    return values
   }
   async snapshot(project = view => view) {
-    await this.pending
+    const barrier = this.pending
+    await barrier
+    if (this.uncertain) throw credentialError()
     const { server, agents } = this
     const entries = [server, ...agents]
-    const tokens = new Map(await Promise.all(entries.map(async a => [a.tokenRef, await this.secret(a)])))
-    return project(snapshot(server, agents, tokens), [...tokens.values()])
+    const values = await Promise.all(entries.map(entry => this.readSecret(entry.tokenRef)))
+    if (barrier !== this.pending) return this.snapshot(project)
+    const tokens = new Map(entries.map((entry, i) => [entry.tokenRef, values[i]]))
+    return project(snapshot(server, agents, tokens), values)
   }
   update(input, prepare = () => {}, activate = () => {}, project = view => view) {
     const operation = this.pending.then(async () => {

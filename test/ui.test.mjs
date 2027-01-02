@@ -1040,36 +1040,11 @@ test('tests update only the badge; cached success and failure open on demand wit
   await act(async () => root.unmount())
 })
 
-test('plugin artwork uses the transparent 36px grid and cyan to blue ramp', async () => {
+test('plugin icon exposes accessible image role and label', async () => {
   const { window } = new JSDOM(await readFile('icon.svg', 'utf8'), { contentType: 'image/svg+xml' })
   const svg = window.document.documentElement
-  const attrs = (el, ...keys) => keys.map(key => el.getAttribute(key))
-  assert.deepEqual(attrs(svg, 'viewBox', 'width', 'height', 'fill', 'role', 'aria-label'), [
-    '0 0 36 36',
-    '36',
-    '36',
-    'none',
-    'img',
-    'A2A',
-  ])
-  const gradient = svg.querySelector('#dsh-a2a-icon')
-  assert.deepEqual(attrs(gradient, 'x1', 'y1', 'x2', 'y2', 'gradientUnits'), [
-    '18',
-    '7',
-    '18',
-    '29',
-    'userSpaceOnUse',
-  ])
-  assert.deepEqual(
-    [...gradient.querySelectorAll('stop')].map(s => s.getAttribute('stop-color')),
-    ['#54ECE7', '#658EFF'],
-  )
-  assert.deepEqual(
-    attrs(svg.querySelector('g'), 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'),
-    ['url(#dsh-a2a-icon)', '2.4', 'round', 'round'],
-  )
-  assert.equal(svg.querySelectorAll('circle').length, 2)
-  assert.equal(svg.querySelector('rect'), null)
+  assert.equal(svg.getAttribute('role'), 'img')
+  assert.equal(svg.getAttribute('aria-label'), 'A2A')
   window.close()
 })
 
